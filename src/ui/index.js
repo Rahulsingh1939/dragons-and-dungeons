@@ -6,6 +6,7 @@
 import { createStore, font, FONT_UI, FONT_BOLD, FONT_TINY } from '../../engine/pixelcore.js';
 import { VIEW_W, VIEW_H, CLASSES, RELICS, EVENTS } from '../state.js';
 
+import { createHud } from './hud.js';
 import { createTitle } from './title.js';
 
 /**
@@ -22,14 +23,7 @@ export function createUiSystem(app, store) {
   const title = createTitle(app.param?.('class', 'vanguard'), store);
   let selectedRelicIdx = 0;
 
-  function drawBar(ui, x, y, w, h, ratio, fillCol, trailRatio = ratio, trailCol = 0xffffff) {
-    const r = Math.max(0, Math.min(1, ratio));
-    const tr = Math.max(r, Math.min(1, trailRatio));
-    ui.rect(x - 1, y - 1, w + 2, h + 2, 0x09080e, 0.92);
-    ui.rect(x, y, w, h, 0x1a1824, 0.95);
-    if (tr > r) ui.rect(x, y, Math.round(w * tr), h, trailCol, 0.75);
-    if (r > 0) ui.rect(x, y, Math.round(w * r), h, fillCol, 1);
-  }
+  const drawVitals = createHud(app);
 
   function updateOverlayInput(input, run, onRestart, onTitle) {
     if (run.altarMenuOpen) {
@@ -61,37 +55,7 @@ export function createUiSystem(app, store) {
   }
 
   function drawHud(ui, run, cam) {
-    // Top-left vitals
-    drawBar(ui, 10, 10, 96, 7, run.hp / run.maxHp, 0xd93a32, run.displayHp / run.maxHp, 0xffe4b8);
-    drawBar(ui, 10, 20, 74, 5, run.mana / run.maxMana, 0x3aa4f0);
-    drawBar(ui, 10, 28, 62, 4, run.stamina / run.maxStamina, 0x58c474);
-    font.draw(ui, `FLASKS:${run.flasks}  GOLD:${run.gold}`, 10, 36, { font: FONT_TINY, color: 0xffd878, shadow: 0x09080e });
-
-    // Biome name banner
-    if (run.biomeBannerTimer > 0) {
-      font.draw(ui, run.biomeName, VIEW_W / 2, 22, { font: FONT_BOLD, color: 0xf4e4c2, align: 'center', shadow: 0x09080e });
-    }
-
-    // Interact prompt
-    if (run.promptText) {
-      font.draw(ui, run.promptText, VIEW_W / 2, VIEW_H - 36, { font: FONT_TINY, color: 0xffe28c, align: 'center', shadow: 0x09080e });
-    }
-
-    // Floating world damage numbers
-    for (const ft of run.floatingTexts) {
-      const sx = Math.round(ft.x - cam.x);
-      const sy = Math.round(ft.y - cam.y);
-      if (sx > -20 && sx < VIEW_W + 20 && sy > -10 && sy < VIEW_H + 10) {
-        font.draw(ui, ft.text, sx, sy, { font: ft.big ? FONT_UI : FONT_TINY, color: ft.color, align: 'center', shadow: 0x09080e });
-      }
-    }
-
-    // Boss HP Bar
-    if (run.bossActive && !run.bossDefeated) {
-      font.draw(ui, run.bossName, VIEW_W / 2, VIEW_H - 28, { font: FONT_TINY, color: 0xffb866, align: 'center', shadow: 0x09080e });
-      drawBar(ui, 80, VIEW_H - 18, VIEW_W - 160, 8, run.bossHp / run.bossMaxHp, 0xd4381e);
-    }
-
+    drawVitals(ui, run, cam);
     // Overlays
     if (run.altarMenuOpen) {
       ui.rect(60, 56, VIEW_W - 120, 152, 0x0a0b12, 0.92);
