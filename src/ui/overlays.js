@@ -12,7 +12,7 @@ export function altar(ui, index) {
   RELICS.forEach((rel, i) => {
     const { x, y } = card(ui, i, rel.name, altarIcons[i], i === index, false);
     const lines = rel.desc.split(/, | & /);
-    lines.forEach((line, j) => label(ui, line, x, y + 67 - 5 * (lines.length - 1) + j * 10, silver));
+    lines.forEach((line, j) => label(ui, line, x, y + 67 - 5 * (lines.length - 1) + j * 10, i === index ? ivory : silver));
   });
   label(ui, 'A / D  SELECT     ENTER  CLAIM     OR TAP A RELIC', 240, 222, gold, body);
 }
@@ -64,7 +64,7 @@ function rank(r) {
   return points >= 5 ? 'S' : points >= 4 ? 'A' : points >= 2 ? 'B' : 'C';
 }
 
-export function results(ui, r) {
+export function results(ui, r, records) {
   const win = r.victory;
   shade(ui, !win);
   frame(ui, 65, 31, 350, 208, win);
@@ -83,7 +83,8 @@ export function results(ui, r) {
     const hp = Math.ceil(100 * r.bossHp / r.bossMaxHp);
     label(ui, r.bossActive ? 'WYRM HP ' + hp + '%' : 'ZONE ' + (r.biomeIndex + 1), 333, 148, 0xff8064);
   }
-  relics(ui, r, 186);
+  relics(ui, r, win ? 178 : 186);
+  if (win) label(ui, `WINS ${records.wins}   ·   BEST TIME ${clock(records.bestTime)}   ·   BEST GOLD ${records.bestGold}`, 240, 191, silver);
   rule(ui, 240, 203, 145);
   label(ui, win ? '[ENTER] NEW RUN' : '[ENTER] RETRY', 171, 216, ivory, bold);
   label(ui, '[ESC] TITLE', 319, 216, ivory, bold);

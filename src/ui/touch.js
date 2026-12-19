@@ -11,9 +11,9 @@ export function normalizeInput(app) {
     for (const code of codes) (keys[code] ??= []).push(action);
   }
   input.detach();
-  input.pointer.detach();
+  input.pointer?.detach?.();
   const next = createInput({ actions: Object.keys(bindings), keys });
-  next.pointer.attach(app.opts.canvas, (x, y) => app.renderer.clientToView(x, y));
+  if (app.opts?.canvas) next.pointer.attach(app.opts.canvas, (x, y) => app.renderer.clientToView(x, y));
   // The engine loop retains the original input reference. Forward live fields
   // as well as methods so axis, recording, and scripted controls stay in sync.
   for (const key of Object.keys(next)) {

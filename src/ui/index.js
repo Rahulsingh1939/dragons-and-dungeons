@@ -10,11 +10,11 @@ import { browserControls, normalizeInput } from './touch.js';
 /** @param {any} app @param {any} store */
 export function createUiSystem(app, store) {
   // main.js currently passes a positional constructor to an options-based API.
-  if (store.key == null && store.data == null) {
+  if (!store || (store.key == null && store.data == null)) {
     store = createStore({ key: 'emberkeep.save', defaults: { wins: 0, bestTime: null, bestGold: 0 } });
   }
   store.load();
-  const title = createTitle(app.param?.('class', 'vanguard'), store);
+  const title = createTitle(app.param?.('class', 'vanguard'), store, app.opts?.canvas);
   const drawVitals = createHud(app);
   normalizeInput(app);
   const controls = browserControls(app);
@@ -26,13 +26,14 @@ export function createUiSystem(app, store) {
     if (!run.victory || savedRun === run.relics) return;
     savedRun = run.relics;
     const stats = store.data;
-    stats.bestTime = Math.min(stats.bestTime ?? Infinity, run.elapsed);
-    stats.bestGold = Math.max(stats.bestGold ?? 0, run.gold);
+    store.set('bestTime', Math.min(stats.bestTime ?? Infinity, run.elapsed));
+    store.set('bestGold', Math.max(stats.bestGold ?? 0, run.gold));
     store.set('wins', (stats.wins ?? 0) + 1);
     store.save();
   }
 
   function updateOverlayInput(input, run, onRestart, onTitle) {
+    if (app.audio?.enabled) run.muted = app.audio.muted;
     const p = input.pointer;
     const footer = p?.pressed && p.y >= 207 && p.y < 235 && p.x >= 55 && p.x < 425;
     const mute = controls.takeMute() || (input.has?.('mute') && input.pressed('mute'));
@@ -59,13 +60,13 @@ export function createUiSystem(app, store) {
       run.paused = !run.paused;
       return true;
     }
+    if (mute || (run.paused && footer && p.x >= 301)) {
+      run.muted = !run.muted;
+      app.audio?.setMuted?.(run.muted);
+    }
     if (run.paused) {
       if (input.pressed('confirm') || (footer && p.x < 180)) run.paused = false;
       else if (input.pressed('restart') || (footer && p.x < 301)) onRestart();
-      else if (mute || (footer && p.x >= 301)) {
-        run.muted = !(app.audio?.muted ?? run.muted);
-        app.audio?.setMuted(run.muted);
-      }
       return true;
     }
     return false;
@@ -76,12 +77,9 @@ export function createUiSystem(app, store) {
     drawVitals(ui, run, cam);
     if (run.victory || run.defeat) {
       record(run);
-      results(ui, run);
+      results(ui, run, store.data);
     } else if (run.altarMenuOpen) altar(ui, selected);
-    else if (run.paused) {
-      run.muted = app.audio?.muted ?? run.muted;
-      pause(ui, run);
-    }
+    else if (run.paused) pause(ui, run);
   }
 
   return { store, ...title, updateOverlayInput, drawHud };
