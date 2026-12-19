@@ -4,17 +4,17 @@
  * Owner: Agent 1 (codex-binary)
  */
 import {
-  setFrame, bakeScene, layerStack, Z,
-  createTilemap, createCollider, createWind, createLife, createLamp,
+  setFrame, bakeScene, layerStack,
+  createTilemap, createCollider, createWind, createLife, createParticles,
   withUrlEnv, blendEnv, hexToLinear,
 } from '../../engine/pixelcore.js';
 import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, EVENTS, biomeAt } from '../state.js';
 import {
-  PALETTE_NAME, RAMP_CRYPT, RAMP_ASHLAR, RAMP_OBSIDIAN, RAMP_EMBER,
-  LIGHT_TORCH, LIGHT_LAVA, LIGHT_MOON,
+  PALETTE_NAME, LIGHT_LAVA, LIGHT_MOON,
 } from '../palette.js';
 
-import { stages } from "./architecture.js";
+import { stages } from './architecture.js';
+import { populate } from './props.js';
 
 setFrame(VIEW_W, VIEW_H);
 
@@ -150,30 +150,7 @@ export function createWorldSystem(app, run) {
 
   const wind = createWind({ x: 8, gust: 14, seed });
   const collider = createCollider({ tilemap: map });
-  const life = createLife({ wind, events: app.events, collider, view: [VIEW_W, VIEW_H], seed, layers: stack });
-
-  const torchPositions = [
-    [92, 188], [260, 188], [430, 188], [620, 188], [790, 188],
-    [930, 178], [1140, 182], [1360, 146], [1540, 158],
-    [1760, 184], [1980, 184], [2200, 184],
-  ];
-  const lights = [];
-  for (let i = 0; i < torchPositions.length; i++) {
-    const [tx, ty] = torchPositions[i];
-    const color = tx >= 840 ? LIGHT_LAVA : LIGHT_TORCH;
-    const lamp = createLamp({
-      x: tx,
-      y: ty,
-      color,
-      intensity: 1.25,
-      radius: 118,
-      model: 'flicker',
-      important: i < 2,
-      name: `torch_${i}`,
-    });
-    life.add(lamp);
-    lights.push({ name: `torch_${i}`, x: tx, y: ty, color, intensity: 1.25, radius: 118, kind: 'point' });
-  }
+  const life = createLife({ wind, particles:createParticles({capacity:128,seed}), events: app.events, collider, view: [VIEW_W, VIEW_H], seed, layers: stack });
 
   const state = {
     grid,
@@ -183,7 +160,7 @@ export function createWorldSystem(app, run) {
     env: activeEnv,
     wind,
     life,
-    lights,
+    lights: [],
     spawnX: 56,
     spawnY: 204,
     lavaZones: [
@@ -197,13 +174,15 @@ export function createWorldSystem(app, run) {
     portcullis: { x: 824, y: 152, w: 14, h: 72, openAmount: 0 },
     altar: { x: 1535, y: 184, used: false },
     chests: [
-      { id: 'c1', x: 500, y: 176, opened: false, gold: 50 },
-      { id: 'c2', x: 1160, y: 224, opened: false, gold: 75 },
-      { id: 'c3', x: 1640, y: 224, opened: false, gold: 100 },
+      { id: 'c1', x: 500, y: 176, opened: false, lid: 0, gold: 50 },
+      { id: 'c2', x: 1160, y: 224, opened: false, lid: 0, gold: 75 },
+      { id: 'c3', x: 1640, y: 224, opened: false, lid: 0, gold: 100 },
     ],
   };
 
+  const props=populate(state,app.events);
   function reset() {
+    props.reset();
     state.lever.pulled = false;
     state.portcullis.openAmount = 0;
     state.altar.used = false;
@@ -239,6 +218,7 @@ export function createWorldSystem(app, run) {
       targetEnv = envs[2];
     }
     Object.assign(activeEnv, targetEnv);
+    props.update(dt,heroBox,heroVy);
     life.update(dt, cam);
   }
 
@@ -294,33 +274,9 @@ export function createWorldSystem(app, run) {
   function render(r, pass) {
     if (pass === 0) {
       life.draw(r.batch, 0, r.camera);
-      // Draw lava glow rectangles
-      for (const lz of state.lavaZones) {
-        r.batch.style({ z: Z.SURFACE - 0.01, occ: 0, emis: 170 });
-        r.batch.rect(lz.x, lz.y + 4, lz.w, lz.h, RAMP_EMBER[3]);
-        r.batch.rect(lz.x, lz.y + 4, lz.w, 3, RAMP_EMBER[4]);
-      }
-      // Draw chests, lever, altar, portcullis
-      r.batch.style({ z: Z.PROP, occ: 0, emis: 0 });
-      for (const c of state.chests) {
-        r.batch.rect(c.x - 8, c.y - 10, 16, 10, c.opened ? RAMP_OBSIDIAN[2] : RAMP_EMBER[1]);
-        r.batch.rect(c.x - 8, c.y - 8, 16, 2, RAMP_EMBER[4]);
-      }
-      // Lever
-      r.batch.rect(state.lever.x - 3, state.lever.y - 12, 6, 12, RAMP_ASHLAR[3]);
-      r.batch.style({ z: Z.PROP, occ: 0, emis: state.lever.pulled ? 140 : 60 });
-      r.batch.rect(state.lever.x - (state.lever.pulled ? -2 : 4), state.lever.y - 16, 4, 4, RAMP_EMBER[4]);
-      // Portcullis gate
-      const gateH = Math.round(state.portcullis.h * (1 - state.portcullis.openAmount));
-      if (gateH > 2) {
-        r.batch.style({ z: Z.PROP, occ: 180, emis: 0 });
-        r.batch.rect(state.portcullis.x, state.portcullis.y, state.portcullis.w, gateH, RAMP_OBSIDIAN[3]);
-      }
-      // Relic Altar
-      r.batch.style({ z: Z.PROP, occ: 0, emis: state.altar.used ? 40 : 150 });
-      r.batch.rect(state.altar.x - 10, state.altar.y - 16, 20, 16, RAMP_ASHLAR[3]);
-      r.batch.rect(state.altar.x - 4, state.altar.y - 24, 8, 8, RAMP_EMBER[4]);
+      props.draw(r.batch);
     } else {
+      props.fx(r);
       life.draw(r.batch, 1);
       life.drawFx(r.fx);
       life.lights(r);
