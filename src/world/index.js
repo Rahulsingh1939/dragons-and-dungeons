@@ -19,7 +19,7 @@ const S = setFrame(VIEW_W, VIEW_H);
 
 /**
  * Build the 8px collision grid for the 2400x270 dungeon across all 3 biomes.
- * Kinds: 0 = air, 1 = solid stone.
+ * Kinds: 0 = air, 1 = solid stone, 2 = jump-through ledge.
  */
 export function buildDungeonGrid() {
   const tw = Math.ceil(WORLD_W / 8); // 300 tiles
@@ -44,22 +44,22 @@ export function buildDungeonGrid() {
   fill(0, 224, WORLD_W, WORLD_H, 1);
   fill(0, 0, WORLD_W, 16, 1);
 
-  // Zone I: Sunken Crypts stepping platforms & shallow water basin recess
-  fill(280, 184, 360, 196, 1);
-  fill(460, 176, 540, 188, 1);
-  fill(640, 168, 720, 180, 1);
+  // Jump-through ledges leave room for recovery even directly below a slab.
+  const ledge = (x, y, width) => fill(x, y, x + width, y + 8, 2);
+  ledge(280, 184, 80);
+  ledge(456, 176, 88);
+  ledge(640, 168, 80);
 
-  // Zone II: Magma Foundry lava chasm & elevated forge bridges
-  fill(960, 224, 1080, 248, 0); // lava pit 1
-  fill(984, 192, 1056, 204, 1); // stone bridge 1
-  fill(1240, 224, 1380, 248, 0); // lava pit 2
-  fill(1256, 188, 1320, 200, 1); // stepping forge slab
-  fill(1336, 172, 1408, 184, 1); // high anvil platform
-  fill(1490, 184, 1580, 196, 1); // Relic Altar dais
+  // Low bridge stones and a second path above the longer channel.
+  fill(960, 224, 1080, 248, 0);
+  fill(1240, 224, 1384, 248, 0);
+  fill(984, 224, 1056, 232);
+  fill(1256, 224, 1368, 232);
+  ledge(1296, 168, 80);
+  ledge(1488, 184, 96);
 
-  // Zone III: Wyrm's Sanctum boss arena platforms (for dodging firebreath!)
-  fill(1860, 176, 1940, 188, 1);
-  fill(2100, 176, 2180, 188, 1);
+  ledge(1856, 176, 88);
+  ledge(2096, 176, 88);
 
   return {
     w: tw,
@@ -228,7 +228,7 @@ export function createWorldSystem(app, run) {
     spawnY: 204,
     lavaZones: [
       { x: 960, y: 230, w: 120, h: 40 },
-      { x: 1240, y: 230, w: 140, h: 40 },
+      { x: 1240, y: 230, w: 144, h: 40 },
     ],
     waterZones: [
       { x: 350, y: 218, w: 140, h: 12 },
