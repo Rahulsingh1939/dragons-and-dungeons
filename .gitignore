@@ -3,6 +3,7 @@
 node_modules/
 nzap-output/
 shots/rounds/
+dist/
 tmp/
 *.log
 .DS_Store
