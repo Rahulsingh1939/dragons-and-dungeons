@@ -1,0 +1,12 @@
+{
+  "name": "dragons-and-dungeons-emberkeep",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Dragons & Dungeons: Emberkeep — 2D deferred-lit pixel-art dark fantasy action-adventure game built on PixelCore & Blender 3D art direction.",
+  "scripts": {
+    "serve": "node scripts/pixelcore/serve.mjs --port 8123",
+    "test": "node tests/sim.test.mjs",
+    "qa": "node tests/qa.mjs",
+    "build": "node scripts/pixelcore/build-single.mjs index.html --out dist/dragons-and-dungeons.html"
+  }
+}

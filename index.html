@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Dragons &amp; Dungeons: Emberkeep</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #06070c;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    outline: none;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  #err {
+    position: fixed;
+    left: 8px;
+    bottom: 8px;
+    color: #ff6655;
+    font: 12px/1.4 monospace;
+    white-space: pre-wrap;
+    pointer-events: none;
+    z-index: 30;
+  }
+  #touch-controls {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    display: none;
+    z-index: 20;
+    font: bold 13px/1 monospace;
+  }
+  #touch-controls.active { display: block; }
+  .tc-cluster {
+    position: absolute;
+    bottom: 16px;
+    display: flex;
+    gap: 10px;
+    pointer-events: auto;
+  }
+  .tc-left { left: 16px; }
+  .tc-right { right: 16px; flex-wrap: wrap; max-width: 210px; justify-content: flex-end; }
+  .tc-btn {
+    width: 54px;
+    height: 54px;
+    border-radius: 8px;
+    border: 2px solid rgba(255, 190, 110, 0.45);
+    background: rgba(14, 16, 26, 0.58);
+    color: #f4e2c2;
+    font: bold 12px/1 monospace;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+  }
+  .tc-btn.pressed {
+    background: rgba(230, 110, 42, 0.65);
+    border-color: #ffd38c;
+  }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Dragons and Dungeons Emberkeep"></canvas>
+<div id="touch-controls" aria-hidden="true"></div>
+<pre id="err"></pre>
+<script>
+  addEventListener('error', (e) => {
+    document.getElementById('err').textContent = String(e.message || e);
+  });
+  addEventListener('unhandledrejection', (e) => {
+    document.getElementById('err').textContent = String((e.reason && e.reason.stack) || e.reason);
+  });
+</script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
