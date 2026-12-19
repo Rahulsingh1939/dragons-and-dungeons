@@ -1,4 +1,4 @@
-import { Z, OCC_CAST, createLamp, createHanger, createWaterSurface } from '../../engine/pixelcore.js';
+import { Z, createLamp, createHanger, createWaterSurface } from '../../engine/pixelcore.js';
 import { EVENTS } from '../state.js';
 import {
   RAMP_IRON as iron,
@@ -16,12 +16,12 @@ import {
 import { brackets } from './architecture.js';
 
 const base = { z: Z.PROP, occ: 0, emis: 0, shade: 'flat', outline: null };
-const metal = { ...base, occ: OCC_CAST };
+const closedGate = { ...base, occ: 255 };
 const glow = { ...base, emis: 116 };
 const spark = { ...base, emis: 180 };
 
 function brazier(b, x, y) {
-  b.style(metal);
+  b.style(base);
   for (const side of [-1, 1]) {
     b.line(x, y, x + side * 9, y + 13, 1, iron[3]);
     b.line(x + side * 9, y + 13, x + side * 4, y + 19, 2, iron[2]);
@@ -38,7 +38,7 @@ function brazier(b, x, y) {
 function chest(b, c, t) {
   const { x, y, lid } = c;
   const top = y - 13 - Math.round(lid * 5);
-  b.style(metal);
+  b.style(base);
   b.rect(x - 11, top, 22, 7, iron[1]);
   for (let i = -9; i < 9; i += 4) b.rect(x + i, top + 1, 3, 6, wood[3]);
   b.rect(x - 9, top - 1, 18, 2, gold[3]);
@@ -65,7 +65,7 @@ function chest(b, c, t) {
 }
 
 function gate(b, { portcullis: p, lever: l }) {
-  b.style(metal);
+  b.style(base);
   b.rect(l.x - 9, l.y - 4, 19, 4, iron[3]);
   b.rect(l.x - 6, l.y - 7, 13, 4, iron[2]);
   const tip = l.x + (l.pulled ? 7 : -7);
@@ -76,7 +76,7 @@ function gate(b, { portcullis: p, lever: l }) {
   const x = p.x + 7;
   const bottom = p.y + Math.round(p.h * (1 - p.openAmount));
   if (bottom <= p.y) return;
-  b.style(metal);
+  b.style(p.openAmount === 0 ? closedGate : base);
   for (let dx = -9; dx <= 9; dx += 6) {
     b.rect(x + dx - 1, p.y, 3, bottom - p.y, iron[1]);
     b.rect(x + dx - 1, p.y, 1, bottom - p.y, iron[4]);
@@ -101,7 +101,7 @@ function gate(b, { portcullis: p, lever: l }) {
 }
 
 function shrine(b, { x, y, used }, t) {
-  b.style(metal);
+  b.style(base);
   b.rect(x - 9, y - 15, 18, 15, stone[2]);
   for (let i = -7; i <= 7; i += 4) b.rect(x + i, y - 14, 2, 12, stone[4]);
   for (const dy of [-18, -4]) {
@@ -150,6 +150,26 @@ function magma(b, zone, t) {
   }
 }
 
+// Reflect the two panes separately, leaving a dark break for the mullion.
+function shimmer(fx, pool, zone, cx, t) {
+  if (cx < zone.x - 20 || cx > zone.x + zone.w + 20) return;
+  fx.style({ blend: 'add', lit: false, gain: 1, z: 0, air: false });
+  for (let row = 0; row < 5; row++) {
+    const phase = t * 3 + row * 2.4;
+    const drift = Math.round(3 * Math.sin(phase));
+    for (const side of [-1, 1]) {
+      const pulse = 0.5 + 0.5 * Math.cos(phase + side);
+      const x = cx + drift + side * (9 - row);
+      const y = Math.round(pool.heightAt(x)) + 1 + row * 2;
+      const half = 1 + Math.round((5 - row) * pulse);
+      const left = Math.max(zone.x, x - half);
+      const right = Math.min(zone.x + zone.w, x + half + 1);
+      if (right > left && y < zone.y + zone.h)
+        fx.rect(left, y, right - left, 1, water[4], 0.35 + 0.6 * pulse);
+    }
+  }
+}
+
 function air(fx, t, cam, zones) {
   fx.style({ blend: 'add', lit: false, gain: 1, z: Z.ACTOR, air: true });
   for (let i = Math.floor(cam.x / 13) - 1; i < (cam.x + 500) / 13; i++) {
@@ -178,6 +198,7 @@ export function populate(state, events) {
   let t = 0,
     wet = false;
   const zone = waterZones[0];
+  const arcade = state.stack.planes.find((plane) => plane.name === 'mid');
   const pool = life.add(
     createWaterSurface({
       ...zone,
@@ -193,9 +214,11 @@ export function populate(state, events) {
     lights.push({ name, x, y, color, radius, intensity, kind: 'point' });
     return life.add(createLamp({ name, x, y, color, radius, intensity, ...options }));
   }
-  // PixelCore's flame model pairs a shadow-casting core with a flickering tip.
+  // Soften the torch core and avoid stacking indirect light over its direct pool.
   for (const [x, y] of brackets) {
-    light('torch_' + x, x, y, LIGHT_TORCH, 103, 1.1, {
+    light('torch_' + x, x, y, LIGHT_TORCH, 103, 0.75, {
+      soft: true,
+      gi: 0,
       model: 'flame',
       colors: fire,
       fixture: { preset: 'bracket', colors: [iron[1], iron[3], iron[4]], emissive: 115 },
@@ -281,6 +304,8 @@ export function populate(state, events) {
       b.style(base);
     },
     fx(r) {
+      const scroll = Math.floor(r.camera.x) - Math.floor(r.camera.x * arcade.parallax);
+      for (const x of [143, 357]) shimmer(r.fx, pool, zone, x + scroll, t);
       air(r.fx, t, r.camera, lavaZones);
     },
   };
