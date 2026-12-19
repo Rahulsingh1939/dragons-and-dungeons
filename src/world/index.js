@@ -25,8 +25,9 @@ export function buildDungeonGrid() {
   const tw = Math.ceil(WORLD_W / 8); // 300 tiles
   const th = Math.ceil(WORLD_H / 8); // 34 tiles (272px)
   const kinds = new Uint8Array(tw * th);
+  const mats = new Uint8Array(tw * th);
 
-  const fill = (x0, y0, x1, y1, val = 1) => {
+  const fill = (x0, y0, x1, y1, val = 1, mat = 1) => {
     const tx0 = Math.max(0, Math.floor(x0 / 8));
     const ty0 = Math.max(0, Math.floor(y0 / 8));
     const tx1 = Math.min(tw, Math.ceil(x1 / 8));
@@ -34,6 +35,7 @@ export function buildDungeonGrid() {
     for (let ty = ty0; ty < ty1; ty++) {
       for (let tx = tx0; tx < tx1; tx++) {
         kinds[ty * tw + tx] = val;
+        mats[ty * tw + tx] = val ? mat : 0;
       }
     }
   };
@@ -65,7 +67,12 @@ export function buildDungeonGrid() {
     tile: 8,
     pxW: tw * 8,
     pxH: th * 8,
+    seed: 42,
     kinds,
+    mats,
+    marks: new Map(),
+    exits: [],
+    rows: [],
   };
 }
 
