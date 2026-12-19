@@ -1,0 +1,26 @@
+name: Emberkeep CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n 1 -P 4 node --check
+      - run: npm test
+      - name: Build and verify single-file game
+        run: |
+          npm run build
+          test -s dist/dragons-and-dungeons.html
