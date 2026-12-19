@@ -46,11 +46,11 @@ export const LIGHT_DRAGON_FIRE = hexToLinear(0xff781c);
 export const OUTLINE_DARK = 0x09080e;
 
 // Lit mixed ramps so torchlight, lava glow, and cold moonlight never band under palette snap
-const MIX_CRYPT_TORCH = mixRamps(RAMP_CRYPT, RAMP_EMBER, [0.35, 0.7]);
-const MIX_ASHLAR_TORCH = mixRamps(RAMP_ASHLAR, RAMP_EMBER, [0.35, 0.7]);
-const MIX_OBSIDIAN_LAVA = mixRamps(RAMP_OBSIDIAN, RAMP_EMBER, [0.4, 0.75]);
-const MIX_CRYPT_MOON = mixRamps(RAMP_CRYPT, RAMP_FROST, [0.3, 0.6]);
-const MIX_DRAGON_FIRE = mixRamps(RAMP_DRAGON_SCALE, RAMP_EMBER, [0.45, 0.8]);
+const LIT_MIXED = mixRamps(
+  [RAMP_CRYPT, RAMP_ASHLAR, RAMP_OBSIDIAN, RAMP_DRAGON_SCALE],
+  [LIGHT_TORCH, LIGHT_LAVA, LIGHT_MOON],
+  { steps: 6 },
+);
 
 export const ALL_RAMPS = [
   RAMP_CRYPT,
@@ -71,11 +71,7 @@ export const ALL_RAMPS = [
   RAMP_DRAGON_SCALE,
   RAMP_DRAGON_BELLY,
   RAMP_DRAGON_WING,
-  ...MIX_CRYPT_TORCH,
-  ...MIX_ASHLAR_TORCH,
-  ...MIX_OBSIDIAN_LAVA,
-  ...MIX_CRYPT_MOON,
-  ...MIX_DRAGON_FIRE,
+  ...LIT_MIXED,
 ];
 
 let registered = false;
