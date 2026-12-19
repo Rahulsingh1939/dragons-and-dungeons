@@ -4,14 +4,21 @@
  * Owner: Agent 1 (codex-binary)
  */
 import {
-  setFrame, bakeScene, layerStack,
-  createTilemap, createCollider, createWind, createLife, createParticles,
-  withUrlEnv, blendEnv, hexToLinear,
+  TILE,
+  setFrame,
+  bakeScene,
+  layerStack,
+  createTilemap,
+  createCollider,
+  createWind,
+  createLife,
+  createParticles,
+  withUrlEnv,
+  blendEnv,
+  hexToLinear,
 } from '../../engine/pixelcore.js';
 import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, EVENTS, biomeAt } from '../state.js';
-import {
-  PALETTE_NAME, LIGHT_LAVA, LIGHT_MOON,
-} from '../palette.js';
+import { PALETTE_NAME, LIGHT_LAVA, LIGHT_MOON } from '../palette.js';
 
 import { stages } from './architecture.js';
 import { populate } from './props.js';
@@ -20,7 +27,7 @@ setFrame(VIEW_W, VIEW_H);
 
 /**
  * Build the 8px collision grid for the 2400x270 dungeon across all 3 biomes.
- * Kinds: 0 = air, 1 = solid stone, 2 = jump-through ledge.
+ * Solid floors, jump-through ledges and paired slopes at each magma vent.
  */
 export function buildDungeonGrid() {
   const tw = Math.ceil(WORLD_W / 8); // 300 tiles
@@ -28,7 +35,7 @@ export function buildDungeonGrid() {
   const kinds = new Uint8Array(tw * th);
   const mats = new Uint8Array(tw * th);
 
-  const fill = (x0, y0, x1, y1, val = 1, mat = 1) => {
+  const fill = (x0, y0, x1, y1, val = TILE.SOLID, mat = 1) => {
     const tx0 = Math.max(0, Math.floor(x0 / 8));
     const ty0 = Math.max(0, Math.floor(y0 / 8));
     const tx1 = Math.min(tw, Math.ceil(x1 / 8));
@@ -46,21 +53,27 @@ export function buildDungeonGrid() {
   fill(0, 0, WORLD_W, 16, 1);
 
   // Jump-through ledges leave room for recovery even directly below a slab.
-  const ledge = (x, y, width) => fill(x, y, x + width, y + 8, 2);
+  const ledge = (x, y, width) => fill(x, y, x + width, y + 8, TILE.ONEWAY);
   ledge(280, 184, 80);
+  ledge(392, 192, 40);
   ledge(456, 176, 88);
-  ledge(640, 168, 80);
+  ledge(640, 184, 80);
 
   // Low bridge stones and a second path above the longer channel.
   fill(960, 224, 1080, 248, 0);
   fill(1240, 224, 1384, 248, 0);
   fill(984, 224, 1056, 232);
-  fill(1256, 224, 1368, 232);
-  ledge(1296, 168, 80);
+  fill(1264, 224, 1360, 232);
+  // Each vent has a one-tile opening between two walkable bevels.
+  for (const x of [960, 1056, 1240, 1360]) {
+    fill(x, 224, x + 8, 232, TILE.SLOPE_L);
+    fill(x + 16, 224, x + 24, 232, TILE.SLOPE_R);
+  }
+  ledge(1296, 184, 80);
   ledge(1488, 184, 96);
 
-  ledge(1856, 176, 88);
-  ledge(2096, 176, 88);
+  ledge(1856, 184, 88);
+  ledge(2096, 184, 88);
 
   return {
     w: tw,
@@ -84,42 +97,51 @@ export const WORLD_STACK = layerStack({
   ],
   play: 'SURFACE',
   near: [{ name: 'fore', z: 0.14, parallax: 1.15 }],
-  haze: { color: 0x121a2a, from: 0.20, to: 0.52 },
+  haze: { color: 0x121a2a, from: 0.2, to: 0.52 },
 });
 
 export function createBiomeEnvs() {
   const stack = WORLD_STACK;
 
-  const base = (over) => withUrlEnv(stack.apply({
-    palette: PALETTE_NAME,
-    areas: [],
-    rim: { plane:true, width:2, gain:.5, minThick:6 },
-    shafts: { mode:'parallel', dir:[-.35,.92], intensity:.27, color:LIGHT_MOON, levels:3,
-      bars:{x:240,y:14,width:14,count:5,pitch:53,length:220} },
-    bloom: { threshold: 0.72, strength: 0.55, halo: 0 },
-    lights: { dither: 0.02 },
-    ...over,
-  }));
+  const base = (over) =>
+    withUrlEnv(
+      stack.apply({
+        palette: PALETTE_NAME,
+        areas: [],
+        rim: { plane: true, width: 2, gain: 0.5, minThick: 6 },
+        shafts: {
+          mode: 'parallel',
+          dir: [-0.35, 0.92],
+          intensity: 0.27,
+          color: LIGHT_MOON,
+          levels: 3,
+          bars: { x: 240, y: 14, width: 14, count: 5, pitch: 53, length: 220 },
+        },
+        bloom: { threshold: 0.72, strength: 0.55, halo: 0 },
+        lights: { dither: 0.02 },
+        ...over,
+      }),
+    );
 
   const crypts = base({
-    sky: { top: [0.014, 0.022, 0.044], bottom: [0.042, 0.062, 0.10] },
-    ambient: { near: [0.17, 0.22, 0.29], far: [0.16, 0.21, 0.30] },
+    sky: { top: [0.014, 0.022, 0.044], bottom: [0.042, 0.062, 0.1] },
+    ambient: { near: [0.17, 0.22, 0.29], far: [0.16, 0.21, 0.3] },
     sun: { dir: [-0.35, 0.92], color: LIGHT_MOON, intensity: 0.65 },
-    fog: { near: [0.03, 0.05, 0.09], far: [0.07, 0.10, 0.16], start: 0.55 },
+    fog: { near: [0.03, 0.05, 0.09], far: [0.07, 0.1, 0.16], start: 0.55 },
   });
 
   const foundry = base({
-    shafts: { intensity:0 },
+    shafts: { intensity: 0 },
     sky: { top: [0.032, 0.014, 0.012], bottom: [0.12, 0.042, 0.018] },
     ambient: { near: [0.32, 0.17, 0.12], far: [0.22, 0.12, 0.08] },
     sun: { dir: [0.15, -0.88], color: LIGHT_LAVA, intensity: 0.55 },
-    fog: { near: [0.08, 0.035, 0.02], far: [0.16, 0.06, 0.025], start: 0.50 },
+    fog: { near: [0.08, 0.035, 0.02], far: [0.16, 0.06, 0.025], start: 0.5 },
   });
 
   const sanctum = base({
-    shafts: { intensity:0 },
-    sky: { top: [0.024, 0.010, 0.016], bottom: [0.14, 0.045, 0.020] },
-    ambient: { near: [0.28, 0.14, 0.18], far: [0.20, 0.10, 0.09] },
+    shafts: { intensity: 0 },
+    sky: { top: [0.024, 0.01, 0.016], bottom: [0.14, 0.045, 0.02] },
+    ambient: { near: [0.28, 0.14, 0.18], far: [0.2, 0.1, 0.09] },
     sun: { dir: [0.25, 0.85], color: hexToLinear(0xffb454), intensity: 0.82 },
     fog: { near: [0.07, 0.03, 0.025], far: [0.14, 0.05, 0.03], start: 0.48 },
   });
@@ -150,7 +172,15 @@ export function createWorldSystem(app, run) {
 
   const wind = createWind({ x: 8, gust: 14, seed });
   const collider = createCollider({ tilemap: map });
-  const life = createLife({ wind, particles:createParticles({capacity:128,seed}), events: app.events, collider, view: [VIEW_W, VIEW_H], seed, layers: stack });
+  const life = createLife({
+    wind,
+    particles: createParticles({ capacity: 128, seed }),
+    events: app.events,
+    collider,
+    view: [VIEW_W, VIEW_H],
+    seed,
+    layers: stack,
+  });
 
   const state = {
     grid,
@@ -167,9 +197,7 @@ export function createWorldSystem(app, run) {
       { x: 960, y: 230, w: 120, h: 40 },
       { x: 1240, y: 230, w: 144, h: 40 },
     ],
-    waterZones: [
-      { x: 350, y: 218, w: 140, h: 12 },
-    ],
+    waterZones: [{ x: 350, y: 218, w: 140, h: 12 }],
     lever: { x: 752, y: 224, pulled: false },
     portcullis: { x: 824, y: 152, w: 14, h: 72, openAmount: 0 },
     altar: { x: 1535, y: 184, used: false },
@@ -180,7 +208,7 @@ export function createWorldSystem(app, run) {
     ],
   };
 
-  const props=populate(state,app.events);
+  const props = populate(state, app.events);
   function reset() {
     props.reset();
     state.lever.pulled = false;
@@ -208,17 +236,17 @@ export function createWorldSystem(app, run) {
     // Smoothly blend biome environment based on camera center
     const cx = cam.x + VIEW_W * 0.5;
     let targetEnv = envs[0];
-    if (cx < 840) {
-      const t = Math.max(0, Math.min(1, (cx - 680) / 160));
+    if (cx < 930) {
+      const t = Math.max(0, Math.min(1, (cx - 750) / 180));
       targetEnv = t > 0 ? blendEnv(envs[0], envs[1], t) : envs[0];
-    } else if (cx < 1680) {
-      const t = Math.max(0, Math.min(1, (cx - 1520) / 160));
+    } else if (cx < 1770) {
+      const t = Math.max(0, Math.min(1, (cx - 1590) / 180));
       targetEnv = t > 0 ? blendEnv(envs[1], envs[2], t) : envs[1];
     } else {
       targetEnv = envs[2];
     }
     Object.assign(activeEnv, targetEnv);
-    props.update(dt,heroBox,heroVy);
+    props.update(dt, heroBox, heroVy);
     life.update(dt, cam);
   }
 
