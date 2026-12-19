@@ -7,7 +7,7 @@ import {
 } from './engine/pixelcore.js';
 import { VIEW_W, VIEW_H, createRunState } from './src/state.js';
 import { initPalette, PALETTE_NAME } from './src/palette.js';
-import { createWorldSystem } from './src/world/index.js';
+import { createWorldSystem, WORLD_STACK } from './src/world/index.js';
 import { createHeroSystem } from './src/hero/index.js';
 import { createEnemySystem } from './src/enemies/index.js';
 import { createUiSystem } from './src/ui/index.js';
@@ -181,7 +181,7 @@ const app = await createApp({
       restart: ['KeyR'],
     },
   },
-  rendererOptions: { depth: 4 },
+  rendererOptions: { depth: WORLD_STACK.depth },
   audio: { manifest: {}, storageKey: 'emberkeep.audio' },
 });
 

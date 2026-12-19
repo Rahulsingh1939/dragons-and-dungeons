@@ -69,17 +69,18 @@ export function buildDungeonGrid() {
   };
 }
 
+export const WORLD_STACK = layerStack({
+  planes: [
+    { name: 'mid', z: 0.68, parallax: 0.52, haze: 0.22 },
+    { name: 'far', z: 0.84, parallax: 0.24, haze: 0.48 },
+  ],
+  play: 'play',
+  near: [{ name: 'fore', z: 0.14, parallax: 1.15 }],
+  haze: { color: 0x121a2a, from: 0.20, to: 0.52 },
+});
+
 export function createBiomeEnvs() {
-  const stack = layerStack({
-    planes: [
-      { name: 'far', parallax: 0.25, z: 0.80, haze: 0.42 },
-      { name: 'mid', parallax: 0.55, z: 0.56, haze: 0.20 },
-      { name: 'play', parallax: 1.0, z: 0.40, haze: 0.0 },
-      { name: 'fore', parallax: 1.22, z: 0.20, haze: 0.0 },
-    ],
-    play: 'play',
-    sky: true,
-  });
+  const stack = WORLD_STACK;
 
   const base = (over) => withUrlEnv(stack.apply({
     palette: PALETTE_NAME,
