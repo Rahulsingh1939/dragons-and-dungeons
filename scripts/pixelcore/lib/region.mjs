@@ -14,8 +14,8 @@
 // and a 1280x720 reference give the same numbers for the same picture.
 
 import { resizeBox, resizeNearest, rgbToOklab } from './image.mjs';
-import { patternMark, PATTERN_CELLS } from '../../assets/engine/paint/form-material.js';
-import { keyFace } from '../../assets/engine/gfx/lightenv.js';
+import { patternMark, PATTERN_CELLS } from '../../../engine/paint/form-material.js';
+import { keyFace } from '../../../engine/gfx/lightenv.js';
 
 /** Limits of the reads. side: the shorter side every picture is brought to · edge: the Oklab L step that counts as an
  *  edge · the margins of regionCompare (one margin = "a viewer sees the difference") */

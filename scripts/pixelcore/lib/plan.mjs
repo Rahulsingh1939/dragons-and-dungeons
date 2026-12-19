@@ -14,8 +14,8 @@
 import { resizeBox, crop, createImage, fillRect, strokeRect, drawLabel, blit, resizeNearest, rgbToOklab, oklabToRgb } from './image.mjs';
 import { extractPalette, buildRamps } from './quant.mjs';
 import { labPlanes, readRect, REGION } from './region.mjs';
-import { blockoutScene, validatePlan, planShapeBox, planTone, planFirstView, PLAN_VERSION } from '../../assets/engine/world/blockout.js';
-import { patternMark } from '../../assets/engine/paint/form-material.js';
+import { blockoutScene, validatePlan, planShapeBox, planTone, planFirstView, PLAN_VERSION } from '../../../engine/world/blockout.js';
+import { patternMark } from '../../../engine/paint/form-material.js';
 
 /** Sizes of the read. side: the shorter side of the analysis picture · minShare: the smallest region kept (share of
  *  the frame) · maxShapes · colours the picture is cut into before regions are grown · glow: how much lighter (L) the
@@ -896,7 +896,7 @@ export function planFromBrief(brief, o = {}) {
  *   cam: the camera the picture was taken at (world px)
  */
 export async function renderBlockout(plan, o = {}) {
-  const E = new URL('../../assets/engine/', import.meta.url).href;
+  const E = new URL('../../../engine/', import.meta.url).href;
   const { bakeScene } = await import(E + 'world/bake.js');
   /** @type {any} */ let paint = null;
   if (o.forms === true) {
