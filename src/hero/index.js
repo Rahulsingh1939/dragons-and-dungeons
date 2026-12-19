@@ -4,17 +4,19 @@
  * Owner: Agent 2 (codex-rahultech)
  */
 import {
-  setFrame, Z, createMoverWorld, createPlatformer, createPilot,
+  setFrame, Z, makeRng, createMoverWorld, createPlatformer, createPilot,
 } from '../../engine/pixelcore.js';
 import { VIEW_W, VIEW_H, BOSS_ARENA, EVENTS, addFloatingText } from '../state.js';
 import {
-  RAMP_STEEL, RAMP_CRIMSON, RAMP_EMBER, RAMP_FROST,
+  RAMP_CRIMSON, RAMP_EMBER, RAMP_FROST,
   LIGHT_FROST,
 } from '../palette.js';
 
-setFrame(VIEW_W, VIEW_H);
+import { startSwing, swingBox, bladeAngle, drawSwing } from './combat.js';
 
 import { HERO_H, createKnight, poseKnight, drawKnight } from './knight.js';
+
+setFrame(VIEW_W, VIEW_H);
 
 /**
  * Create hero controller, rig, combat state, projectiles, and autopilot.
@@ -25,7 +27,11 @@ import { HERO_H, createKnight, poseKnight, drawKnight } from './knight.js';
 export function createHeroSystem(world, app, run) {
   const moverWorld = createMoverWorld(world.map);
   const ctl = createPlatformer(moverWorld, world.spawnX, world.spawnY, {
-    onEvent: (type, e) => app.events.emit(type === 'jump' ? EVENTS.HERO_JUMP : EVENTS.HERO_LAND, e),
+    feel: { COYOTE_TIME: 0.1, INPUT_BUFFER: 0.1, JUMP_SPEED: 335, BODY_H: 20 },
+    onEvent(type, e) {
+      if (type === 'jump') app.events.emit(EVENTS.HERO_JUMP, e);
+      if (type === 'land') app.events.emit(EVENTS.HERO_LAND, e);
+    },
   });
 
   const rig = createKnight(world);
@@ -36,7 +42,11 @@ export function createHeroSystem(world, app, run) {
     { to: 2040 },
   ]);
 
+  let rng = makeRng(app.seed ?? 42);
   const combat = {
+    airJump: true, airDash: true, attackBuffer: 0, attackDuration: 0,
+    critical: false, aerial: false, reach: 0, damage: 0,
+    dust: /** @type {Array<{x:number,y:number,life:number,vx:number}>} */ ([]),
     facing: 1,
     bladeAngle: 1.09,
     attackTimer: 0,
@@ -56,10 +66,12 @@ export function createHeroSystem(world, app, run) {
   };
 
   function reset() {
-    ctl.body.x = world.spawnX;
-    ctl.body.y = world.spawnY;
-    ctl.body.vx = 0;
-    ctl.body.vy = 0;
+    ctl.place(world.spawnX, world.spawnY);
+    rng = makeRng(app.seed ?? 42);
+    combat.airDash = combat.airJump = true;
+    combat.comboResetTimer = combat.attackBuffer = combat.attackSwingId = 0;
+    combat.dust.length = 0;
+    combat.bladeAngle = 1.09;
     rig.reset(ctl.anim.x, ctl.anim.y, 1);
     combat.facing = 1;
     combat.attackTimer = 0;
@@ -79,26 +91,38 @@ export function createHeroSystem(world, app, run) {
   function update(dt, input, opts = {}) {
     const demo = !!opts.demo;
     moverWorld.update(dt);
-    if (demo) {
-      pilot.update(dt);
-      ctl.update(dt, pilot.input);
-    } else {
-      ctl.update(dt, input);
+    if (demo) pilot.update(dt);
+    const keys = demo ? pilot.input : input;
+    const pressed = (name) => (!demo || name === 'jump') && keys.pressed(name);
+    const held = (name) => !demo && keys.down(name);
+    const a = ctl.anim, body = ctl.body;
+    ctl.feel.RUN_MAX = 154 * run.speedMult;
+    const dir = Math.sign(keys.axisX());
+    if (dir && !combat.dashTimer && !combat.attackTimer) combat.facing = dir;
+    if (pressed('attack')) combat.attackBuffer = 0.12;
+    if (combat.attackBuffer && combat.attackCooldown <= dt && !combat.dashTimer) {
+      startSwing(combat, ctl, run, app, rng);
+      if ((!world.lever.pulled && Math.abs(world.lever.x-a.x)<28) ||
+          world.chests.some(ch => !ch.opened && Math.abs(ch.x-a.x)<26)) {
+          world.tryInteract(a.x, a.y);
+      }
     }
-
-    // Clamp inside boss arena once active
-    if (run.bossActive && !run.bossDefeated) {
-      if (ctl.body.x < BOSS_ARENA.minX) ctl.body.x = BOSS_ARENA.minX;
-      if (ctl.body.x > BOSS_ARENA.maxX) ctl.body.x = BOSS_ARENA.maxX;
+    combat.attackBuffer = Math.max(0, combat.attackBuffer - dt);
+    const jump = pressed('jump'), previousJump = a.jumpTick;
+    ctl.update(dt, keys);
+    if (a.grounded) combat.airDash = combat.airJump = true;
+    // Let the platformer consume ground, coyote and buffered jumps first.
+    if (jump && !a.grounded && a.jumpTick === previousJump && combat.airJump) {
+      combat.airJump = false;
+      keys.consume('jump');
+      ctl.vy = a.vy = -ctl.feel.JUMP_SPEED * 0.94;
+      a.jumpTick = a.tick - 1;
+      body.rising = true;
+      app.events.emit(EVENTS.HERO_JUMP, { x: a.x, y: a.y, air: true });
+      for (let i = -4; i <= 4; i++) combat.dust.push({ x: a.x, y: a.y, vx: i*15, life: 0.22 });
     }
-
-    // Prevent crossing closed portcullis on ground level
-    if (!run.gateOpen && ctl.body.x + 8 > world.portcullis.x && ctl.body.x < world.portcullis.x + 16 && ctl.body.y > 148) {
-      ctl.body.x = world.portcullis.x - 9;
-    }
-
-    if (ctl.anim.vx > 2) combat.facing = 1;
-    else if (ctl.anim.vx < -2) combat.facing = -1;
+    for (const p of combat.dust) { p.x += p.vx*dt; p.y += 14*dt; p.life -= dt; }
+    while (combat.dust[0]?.life <= 0) combat.dust.shift();
 
     // Timers & resource regen
     combat.attackTimer = Math.max(0, combat.attackTimer - dt);
@@ -115,20 +139,6 @@ export function createHeroSystem(world, app, run) {
     run.stamina = Math.min(run.maxStamina, run.stamina + 28 * dt);
     run.mana = Math.min(run.maxMana, run.mana + 6 * run.manaRegenMult * dt);
     run.displayHp += (run.hp - run.displayHp) * Math.min(1, dt * 6);
-
-    // Actions (keyboard + demo hooks)
-    const pressed = (name) => !demo && input && typeof input.pressed === 'function' && input.pressed(name);
-    const held = (name) => !demo && input && typeof input.held === 'function' && input.held(name);
-
-    // Attack
-    if (pressed('attack') && combat.attackCooldown <= 0) {
-      combat.comboStep = (combat.comboStep % 3) + 1;
-      combat.attackTimer = combat.comboStep === 3 ? 0.24 : 0.17;
-      combat.attackCooldown = combat.comboStep === 3 ? 0.34 : 0.22;
-      combat.comboResetTimer = 0.65;
-      combat.attackSwingId++;
-      app.events.emit(EVENTS.HERO_ATTACK, { x: ctl.anim.x, y: ctl.anim.y - 12, combo: combat.comboStep });
-    }
 
     // Dash
     if (pressed('dash') && combat.dashCooldown <= 0 && run.stamina >= 22) {
@@ -183,7 +193,7 @@ export function createHeroSystem(world, app, run) {
     // Lava hazard check
     if (world.isInLava(ctl.body)) {
       takeDamage(18, ctl.anim.x, { unblockable: true });
-      ctl.body.vy = -190;
+      ctl.vy = -190;
     }
 
     // Update projectiles & afterimages
@@ -205,25 +215,27 @@ export function createHeroSystem(world, app, run) {
       ctl.body.y = world.spawnY;
     }
 
-    rig.update(dt, ctl.anim, world.wind.sample);
-    combat.bladeAngle = combat.attackTimer ? combat.attackTimer * 10 - 0.7 : 1.09;
+    const gate = world.portcullis;
+    const before = body.x;
+    if (run.bossActive && !run.bossDefeated) {
+      body.x = Math.max(BOSS_ARENA.minX, Math.min(body.x, BOSS_ARENA.maxX - body.w));
+    } else if (!run.gateOpen && body.x + body.w > gate.x && body.x < gate.x + gate.w && a.y > gate.y) {
+      body.x = a.x <= gate.x + gate.w/2 ? gate.x - body.w : gate.x + gate.w;
+    }
+    if (body.x !== before) ctl.vx = a.vx = 0;
+    a.x = body.x + body.w/2;
+    a.facing = combat.facing > 0 ? 1 : -1;
+    const foot = Math.floor(rig.states.phase * 2);
+    rig.update(dt, a, world.wind.sample);
+    if (a.grounded && a.state === 'run' && foot !== Math.floor(rig.states.phase * 2)) {
+      app.events.emit(EVENTS.HERO_STEP, { x: a.x, y: a.y, foot });
+    }
+    combat.bladeAngle = bladeAngle(combat);
     poseKnight(rig, combat);
   }
 
   function getAttackHitbox() {
-    if (combat.attackTimer <= 0) return null;
-    const reach = combat.comboStep === 3 ? 34 : 26;
-    const dmg = Math.round((combat.comboStep === 3 ? 32 : 18) * run.damageMult);
-    return {
-      id: combat.attackSwingId,
-      x: combat.facing > 0 ? ctl.anim.x + 2 : ctl.anim.x - reach - 2,
-      y: ctl.anim.y - 24,
-      w: reach,
-      h: 22,
-      damage: dmg,
-      knockback: combat.comboStep === 3 ? 160 : 95,
-      facing: combat.facing,
-    };
+    return swingBox(combat, ctl.anim);
   }
 
   function takeDamage(amount, sourceX, opts = {}) {
@@ -249,8 +261,8 @@ export function createHeroSystem(world, app, run) {
     combat.invulnTimer = 0.65;
     combat.hurtFlash = 0.22;
     const dir = ctl.anim.x >= sourceX ? 1 : -1;
-    ctl.body.vx = dir * 95;
-    ctl.body.vy = -80;
+    ctl.vx = dir * 95;
+    ctl.vy = -80;
     addFloatingText(run, ctl.anim.x, ctl.anim.y - 26, `-${amount}`, 0xff5a4a, true);
     app.events.emit(EVENTS.HERO_HURT, { x: ctl.anim.x, y: ctl.anim.y - 12, amount });
     if (run.hp <= 0) {
@@ -268,13 +280,8 @@ export function createHeroSystem(world, app, run) {
 
     drawKnight(r, rig, combat, run);
 
-    // Sword slash arc VFX
-    const hb = getAttackHitbox();
-    if (hb) {
-      const col = combat.comboStep === 3 ? RAMP_EMBER[4] : RAMP_STEEL[4];
-      r.fx.rect(Math.round(hb.x), Math.round(hb.y + 4), Math.round(hb.w), 4, col, 0.9);
-      r.fx.rect(Math.round(hb.x + 2), Math.round(hb.y + 8), Math.round(hb.w - 4), 2, RAMP_EMBER[5], 0.7);
-    }
+    drawSwing(r, combat, ctl.anim);
+    for (const p of combat.dust) r.fx.rect(Math.round(p.x), Math.round(p.y), 2, 2, 0xa8b6ca, p.life*4);
 
     // Guard shield shimmer
     if (combat.guarding) {
