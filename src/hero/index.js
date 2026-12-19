@@ -38,12 +38,13 @@ export function createHeroSystem(world, app, run) {
   let rng = makeRng(app.seed ?? 42);
   const combat = {
     airJump: true, airDash: true, attackBuffer: 0, attackDuration: 0,
-    critical: false, aerial: false, reach: 0, damage: 0,
+    critical: false, hitConfirmed: false, aerial: false, reach: 0, damage: 0,
     ring: 0, ringX: 0, ringY: 0, dashCopies: 0, lavaTimer: 0,
     facing: 1,
     bladeAngle: 2.64,
     attackTimer: 0,
     attackCooldown: 0,
+    bannerTimer: 0,
     comboStep: 0,
     comboResetTimer: 0,
     dashTimer: 0,
@@ -59,7 +60,31 @@ export function createHeroSystem(world, app, run) {
   };
   const pilot = showcase(ctl, world, app, run, combat);
 
+  function extendCombo() {
+    run.comboCount++;
+    run.comboTimer = 2.2;
+  }
+
+  function banner(text, color, height) {
+    combat.bannerTimer = 1.15;
+    run.comboBanner = text;
+    addFloatingText(run, ctl.anim.x, ctl.anim.y - height, text, color, true);
+  }
+
+  // Enemy damage events include spells and reflected shots. Only confirm a
+  // sword special once per swing, even when the cleave hits several targets.
+  app.events.on(EVENTS.ENEMY_HIT, ({ damage }) => {
+    extendCombo();
+    if (!combat.attackTimer || combat.hitConfirmed || damage !== combat.damage) return;
+    combat.hitConfirmed = true;
+    if (combat.comboStep === 3) banner('EMBER SLAM!', 0xffd260, 50);
+    if (combat.critical) banner('CRIT!', 0xe2f9ff, 65);
+  });
+
   function reset() {
+    run.comboCount = run.comboTimer = 0;
+    combat.bannerTimer = 0;
+    run.comboBanner = '';
     ctl.place(world.spawnX, world.spawnY);
     rng = makeRng(app.seed ?? 42);
     combat.airDash = combat.airJump = true;
@@ -127,6 +152,10 @@ export function createHeroSystem(world, app, run) {
     }
 
     // Timers & resource regen
+    run.comboTimer = Math.max(0, run.comboTimer - dt);
+    if (run.comboTimer < 1e-8) run.comboCount = run.comboTimer = 0;
+    combat.bannerTimer = Math.max(0, combat.bannerTimer - dt);
+    if (!combat.bannerTimer) run.comboBanner = '';
     combat.attackTimer = Math.max(0, combat.attackTimer - dt);
     combat.attackCooldown = Math.max(0, combat.attackCooldown - dt);
     combat.comboResetTimer = Math.max(0, combat.comboResetTimer - dt);
@@ -228,12 +257,6 @@ export function createHeroSystem(world, app, run) {
     // Update projectiles
     for (let i = combat.projectiles.length - 1; i >= 0; i--) {
       const p = combat.projectiles[i];
-      // The enemy system appends its reflected bolt at 1.4x after our tick.
-      // Normalize that legacy spawn once, before its first movement.
-      if (p.life === 1.8 && p.damage === 36 && p.kind === 'fire') {
-        p.vx *= 1.5 / 1.4;
-        p.vy *= 1.5 / 1.4;
-      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.life -= dt;
@@ -268,7 +291,8 @@ export function createHeroSystem(world, app, run) {
       combat.invulnTimer = 0.2;
       run.parries += 1;
       run.mana = Math.min(run.maxMana, run.mana + 20);
-      addFloatingText(run, ctl.anim.x, ctl.anim.y - 28, 'PARRY!', 0xffe878, true);
+      extendCombo();
+      banner('AEGIS PARRY!', 0xffe878, 37);
       app.events.emit(EVENTS.HERO_PARRY, { x: ctl.anim.x, y: ctl.anim.y - 14 });
       return 'parry';
     }
@@ -303,9 +327,9 @@ export function createHeroSystem(world, app, run) {
 
   function render(r) {
     drawTrail(r, combat.afterimages);
-    drawKnight(r, rig, combat, run);
+    const blade = drawKnight(r, rig, combat, run);
     drawSwing(r, combat, ctl.anim);
-    effects.draw(r, combat, ctl.anim);
+    effects.draw(r, combat, ctl.anim, blade);
   }
 
   function getBox() {
@@ -321,6 +345,7 @@ export function createHeroSystem(world, app, run) {
   }
 
   return {
+    get comboBanner() { return run.comboBanner; },
     ctl,
     rig,
     combat,

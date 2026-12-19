@@ -30,7 +30,10 @@ export function createEffects(seed) {
       }
       for (const p of shots) burst(p.x,p.y,p.kind === 'fire' ? [fire[3],fire[4]] : [ice[2],ice[3]],1);
     },
-    draw(r, c, a) {
+    draw(r, c, a, blade) {
+      if (c.attackTimer || c.parryTimer || c.ring) {
+        r.addLight({ ...blade, kind: 'point', color: LIGHT_FROST, intensity: 0.55, radius: 48 });
+      }
       for (const p of motes) {
         r.fx.rect(Math.round(p.x), Math.round(p.y), 1, 2, p.color, Math.min(1,p.life*6));
       }

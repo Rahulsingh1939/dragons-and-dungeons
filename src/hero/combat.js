@@ -1,4 +1,4 @@
-import { EVENTS, addFloatingText } from '../state.js';
+import { EVENTS } from '../state.js';
 import { RAMP_EMBER, RAMP_STEEL, LIGHT_TORCH } from '../palette.js';
 
 const strikes = [
@@ -6,7 +6,7 @@ const strikes = [
   { reach: 30, top: 38, damage: 22, force: 110, time: 0.19, from: -0.55, to: 1.42 },
   { reach: 36, top: 34, damage: 36, force: 190, time: 0.26, from: 1.95, to: -0.56 },
 ];
-const air = { from: 0.55, to: -1.32 };
+const plunge = { from: 0.55, to: -1.32 };
 
 export function startSwing(c, ctl, run, app, rng) {
   const { x, y, grounded } = ctl.anim;
@@ -24,24 +24,30 @@ export function startSwing(c, ctl, run, app, rng) {
   c.reach = Math.round(strike.reach * (run.classId === 'vanguard' ? 1.15 : 1));
   c.damage = Math.round(strike.damage * run.damageMult * (c.critical ? 1.6 : 1));
   if (grounded && c.comboStep === 1) ctl.body.moveX(4 * c.facing);
-  if (c.critical) addFloatingText(run, x + 16*c.facing, y - 32, 'CRIT!', 0xffe88c, true);
+  c.hitConfirmed = false;
   app.events.emit(EVENTS.HERO_ATTACK, { x, y: y - 12, combo: c.comboStep, facing: c.facing });
+}
+
+// The second stroke still sweeps upward in midair. The other two plunge.
+function arc(c) {
+  return c.aerial && c.comboStep !== 2 ? plunge : strikes[c.comboStep - 1];
 }
 
 export function swingBox(c, a) {
   if (!c.attackTimer) return null;
   const s = strikes[c.comboStep - 1];
-  const top = c.aerial ? 21 : s.top;
+  const diving = arc(c) === plunge;
+  const top = diving ? 27 : s.top;
   return {
     id: c.attackSwingId, x: a.x + (c.facing > 0 ? 2 : -c.reach - 2),
-    y: a.y - top, w: c.reach, h: top + (c.aerial ? 14 : 0),
+    y: a.y - top, w: c.reach, h: top + (diving ? 17 : 0),
     damage: c.damage, knockback: s.force, facing: c.facing,
   };
 }
 
 export function bladeAngle(c) {
   if (!c.attackTimer) return c.dashTimer ? 0.18 : 2.64;
-  const { from, to } = c.aerial ? air : strikes[c.comboStep - 1];
+  const { from, to } = arc(c);
   const t = 1 - c.attackTimer / c.attackDuration;
   return from + (to - from) * (1 - (1-t)**2);
 }
@@ -50,7 +56,7 @@ export function drawSwing(r, c, a) {
   if (!c.attackTimer) return;
   const heavy = c.comboStep === 3;
   const ramp = heavy ? RAMP_EMBER : RAMP_STEEL;
-  const { from } = c.aerial ? air : strikes[c.comboStep - 1];
+  const { from } = arc(c);
   const t = c.attackTimer / c.attackDuration;
   const sweep = c.bladeAngle - from;
   const length = Math.sign(sweep) * Math.min(Math.abs(sweep), heavy ? 2 : 1.2);
