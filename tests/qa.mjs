@@ -1,3 +1,4 @@
+import { countsLine, openPx, pageCounts } from '../scripts/pixelcore/lib/px.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -44,6 +45,57 @@ async function check(name, tool, args, files = []) {
   }
 }
 
+// Runs in Chromium. Trace the real score and combat cues at fixed simulation times.
+async function renderMix() {
+  const { audioLevels, createAudio, createEvents, renderAudioTrace, STEP } = await import('/engine/pixelcore.js');
+  const { createAudioSystem } = await import('/src/audio/index.js');
+  const { createRunState, EVENTS } = await import('/src/state.js');
+  const audio = createAudio({ manifest: {}, trace: true, storageKey: null });
+  const events = createEvents();
+  const run = createRunState();
+  let tick = 0;
+  audio.setClock(() => tick * STEP);
+  const system = createAudioSystem({ audio, events, seed: 42 }, null, run);
+  const sections = [
+    [24, {}, EVENTS.HERO_PARRY],
+    [10, { biomeIndex: 1 }, EVENTS.HERO_ATTACK],
+    [7, { biomeIndex: 2, bossActive: true }, EVENTS.BOSS_WAKE],
+    [7, { bossPhase: 2 }, EVENTS.BOSS_FIRE],
+    [7, { bossPhase: 3 }, EVENTS.BOSS_SLAM],
+    [6, { victory: true }, EVENTS.BOSS_DEFEAT],
+  ];
+  for (const [seconds, state, cue] of sections) {
+    Object.assign(run, state);
+    events.emit(cue, { x: 0, y: 0, combo: 3 });
+    for (let i = 0; i < seconds * 60; i++, tick++) system.update(STEP);
+  }
+  const buffer = await renderAudioTrace(audio.traceEvents(), { seconds: tick * STEP });
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    if (!buffer.getChannelData(c).every(Number.isFinite)) throw Error('Non-finite audio sample');
+  }
+  return audioLevels(buffer);
+}
+
+async function checkAudio() {
+  const row = { name: 'audio', pass: false };
+  results.push(row);
+  const page = await openPx(`http://127.0.0.1:${port}/index.html?paused=1&mute=1`);
+  try {
+    row.levels = await page.eval(`(${renderMix})()`, { timeout: 60000 });
+    const { peakDb, rmsDb } = row.levels;
+    row.errors = pageCounts(page);
+    row.output = `Peak ${peakDb} dBFS, RMS ${rmsDb} dBFS, ${countsLine(row.errors)}`;
+    assert.ok(Number.isFinite(rmsDb) && Number.isFinite(peakDb) && peakDb <= 0, row.output);
+    assert.ok(Object.values(row.errors).every(n => n === 0), row.output);
+    row.pass = true;
+  } catch (error) {
+    row.error = error.message;
+    console.error(row.name, error);
+  } finally {
+    await page.close();
+  }
+}
+
 let port;
 try {
   const [line] = await Promise.race([
@@ -52,9 +104,11 @@ try {
   ]);
   port = String(line).match(/localhost:(\d+)/)?.[1];
   assert.ok(port, String(line));
+  await checkAudio();
   for (const [name, query, ticks, views = ['final']] of [
     ['title', '', 60],
     ['crypts', '?scene=play', 60, ['final', 'albedo', 'normal', 'light', 'depth']],
+    ['foundry', '?scene=play&demo=1', 600],
     ['boss', '?scene=play&boss=1', 160],
     ['demo_mid', '?scene=play&demo=1', 150],
   ]) {

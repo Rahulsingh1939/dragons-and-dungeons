@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createCamera, createEvents, createVirtualInput, paletteNames, resolveSynth,
-  setFrame, STEP } from '../engine/pixelcore.js';
+import { createCamera, createEvents, createVirtualInput, noteMidi, paletteNames, resolveSynth,
+  setFrame, STEP, TILE } from '../engine/pixelcore.js';
 import { CLASSES, EVENTS, RELICS, VIEW_W, VIEW_H, createRunState, biomeAt } from '../src/state.js';
 import { initPalette } from '../src/palette.js';
 import { buildDungeonGrid, createWorldSystem } from '../src/world/index.js';
 import { createHeroSystem } from '../src/hero/index.js';
 import { createEnemySystem } from '../src/enemies/index.js';
+import { createOrdnance } from '../src/enemies/projectiles.js';
+import { createUiSystem } from '../src/ui/index.js';
 import { createAudioSystem } from '../src/audio/index.js';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
@@ -80,6 +82,14 @@ test('Demo autopilot · 320 ticks', () => {
   assert.ok(state.x > trace[0].x + 300);
   assert.ok(state.hp > 0 && !state.defeat);
 });
+test('Multi-biome autopilot · Crypts to Foundry in 600 ticks', () => {
+  const { trace, state } = boot('scene=play&demo=1', 600);
+  assert.equal(biomeAt(trace[0].x).index, 0);
+  assert.equal(state.biome, 'THE MAGMA FOUNDRY');
+  assert.equal(state.gateOpen, true);
+  assert.ok(state.slain >= 1 && state.hp > 0);
+});
+
 test('Sanctum demo · 190 ticks', () => {
   const { state } = boot('scene=play&boss=1&demo=1', 190);
   assert.equal(state.mode, 'play');
@@ -87,12 +97,12 @@ test('Sanctum demo · 190 ticks', () => {
   assert.equal(state.biome, "THE WYRM'S SANCTUM");
 });
 
-function fixture() {
+function fixture(classId) {
   const notes = [], sounds = [], volumes = [], stops = [];
   const app = { seed: 42, events: createEvents(), loop: { hitstop: n => stops.push(n) },
     audio: { play: id => sounds.push(id), note: voice => notes.push(voice),
       setVolume: (bus, value) => volumes.push([bus, value]) } };
-  const run = createRunState();
+  const run = createRunState(classId);
   const camera = createCamera({ viewW: VIEW_W, viewH: VIEW_H, seed: app.seed });
   const audio = createAudioSystem(app, camera, run);
   return { app, camera, run, audio, notes, sounds, volumes, stops };
@@ -118,6 +128,34 @@ test('Every event, sword pitches, impact and reset', () => {
   assert.ok(audio.ps.count > 0);
   audio.reset();
   assert.equal(audio.ps.count, 0);
+});
+
+test('Crypts bell harmony, Foundry hammer and Phase 3 percussion and lead', () => {
+  const { app, audio, run } = fixture();
+  const voices = [];
+  app.audio.note = (voice, pitch) => voices.push({ voice, pitch });
+  function listen(ticks) {
+    voices.length = 0;
+    for (let i = 0; i < ticks; i++) audio.update(STEP);
+  }
+  const pitches = voice => voices.filter(n => n.voice === voice).map(n => n.pitch);
+  listen(1);
+  assert.deepEqual(pitches('bell'), ['A4', 'D5'].map(noteMidi));
+  run.biomeIndex = 1;
+  listen(60);
+  assert.ok(pitches('hat').includes(noteMidi('A7')));
+  assert.ok(pitches('bell').includes(noteMidi('D6')));
+  run.bossActive = true;
+  run.bossPhase = 2;
+  listen(412); // Four bars at 140 BPM
+  const leads = pitches('lead').length;
+  const kicks = pitches('kick').length;
+  assert.equal(pitches('clap').length, 0);
+  run.bossPhase = 3;
+  listen(412);
+  assert.ok(pitches('clap').length > 0);
+  assert.ok(pitches('lead').length > leads);
+  assert.ok(pitches('kick').length > kicks);
 });
 
 test('Reactive voices, mute and one-shot endings', () => {
@@ -149,8 +187,8 @@ test('Reactive voices, mute and one-shot endings', () => {
   }
 });
 
-function game() {
-  const context = fixture();
+function game(classId) {
+  const context = fixture(classId);
   const { app, run, camera, audio } = context;
   const world = createWorldSystem(app, run);
   const hero = createHeroSystem(world, app, run);
@@ -182,11 +220,22 @@ test('Grid, spawn, lava and bridges', () => {
   assert.equal(g.kinds.length, g.w * g.h);
   const tile = (x, y) => g.kinds[Math.floor(y / g.tile) * g.w + Math.floor(x / g.tile)];
   for (const x of [world.spawnX, 900, 1180, 1600, 1820, 2200]) assert.equal(tile(x, 224), 1);
-  for (const x of [1000, 1280]) {
-    assert.equal(tile(x, 232), 0);
-    assert.equal(tile(x, 192), 1);
-    assert.ok(world.isInLava({ x, y: 232, w: 8, h: 16 }));
+  assert.deepEqual(world.lavaZones, [
+    { x: 960, y: 230, w: 120, h: 40 },
+    { x: 1240, y: 230, w: 144, h: 40 },
+  ]);
+  for (const { x, y, w } of world.lavaZones) {
+    for (const vent of [x, x + w - 24]) {
+      assert.deepEqual([0, 8, 16].map(dx => tile(vent + dx, 224)), [TILE.SLOPE_L, 0, TILE.SLOPE_R]);
+      assert.ok(world.isInLava({ x: vent + 8, y, w: 8, h: 16 }));
+    }
+    for (let stone = x + 24; stone < x + w - 24; stone += 8) {
+      assert.equal(tile(stone, 224), TILE.SOLID);
+      assert.equal(tile(stone, 232), 0);
+      assert.ok(!world.isInLava({ x: stone, y: 202, w: 8, h: 22 }));
+    }
   }
+  for (let x = 1296; x < 1376; x += 8) assert.equal(tile(x, 184), TILE.ONEWAY);
   const b = hero.ctl.body;
   assert.ok(!world.isInLava(b));
   for (let y = b.y; y < b.y + b.h; y++) {
@@ -212,31 +261,91 @@ test('Lever, portcullis, chest and altar', () => {
   assert.equal(run.flasks, run.maxFlasks);
 });
 
+test('Class stats, spell damage and first sword strike', () => {
+  for (const [id, stats, kind, damage, reach, duration] of [
+    ['vanguard', [130, 70, 100], 'frost', 23, 32, .17],
+    ['pyromancer', [95, 130, 110], 'fire', 33, 28, .17],
+    ['shadowblade', [105, 90, 130], 'frost', 25, 28, .136],
+  ]) {
+    const { run, hero, tick } = game(id);
+    assert.deepEqual([run.hp, run.mana, run.stamina], stats, id);
+    tick('spell');
+    const [bolt] = hero.combat.projectiles;
+    assert.deepEqual([bolt.kind, bolt.damage, bolt.friendly, run.mana], [kind, damage, true, stats[1] - 18], id);
+    tick('attack');
+    assert.equal(hero.getAttackHitbox().w, reach, id);
+    assert.ok(Math.abs(hero.combat.attackDuration - duration) < 1e-6, id);
+  }
+});
+
+test('Relic altar applies exactly one selected blessing', () => {
+  for (const [name, direction] of [['SUNFIRE SIGIL'], ['AEGIS HEART', 'right'], ['ARCANE CROWN', 'left']]) {
+    const { app, world, run } = game();
+    const ui = createUiSystem(app, {});
+    const { x, y } = world.altar;
+    run.hp = run.mana = 1;
+    assert.equal(world.tryInteract(x, y), 'altar');
+    const base = { ...run };
+    const press = key => ui.updateOverlayInput({ pressed: action => action === key }, run);
+    if (direction) press(direction);
+    press('confirm');
+    assert.deepEqual(run.relics, [name]);
+    assert.equal(run.altarMenuOpen, false);
+    assert.notEqual(world.tryInteract(x, y), 'altar');
+    if (name === 'SUNFIRE SIGIL') assert.equal(run.damageMult, base.damageMult * 1.28);
+    if (name === 'AEGIS HEART') {
+      assert.equal(run.maxHp, base.maxHp + 40);
+      assert.equal(run.hp, run.maxHp);
+      assert.equal(run.maxFlasks, base.maxFlasks + 2);
+      assert.equal(run.flasks, run.maxFlasks);
+    }
+    if (name === 'ARCANE CROWN') {
+      assert.equal(run.maxMana, base.maxMana + 45);
+      assert.equal(run.mana, run.maxMana);
+      assert.equal(run.spellMult, base.spellMult * 1.35);
+      assert.equal(run.manaRegenMult, base.manaRegenMult * 1.6);
+    }
+  }
+});
+
 test('Sword combo kills a skeleton', () => {
   const { hero, enemies, run, tick } = game();
-  for (let i = 0; i < 20; i++) tick();
-  const target = enemies.enemies[0];
-  target.x = hero.ctl.anim.x + 22;
-  const hp = target.hp;
-  tick('attack');
-  assert.ok(target.hp < hp && target.hp > 0);
-  for (let i = 1; i <= 45; i++) tick(i % 15 === 0 ? 'attack' : undefined);
+  const target = enemies.enemies.find(e => e.kind === 'skeleton');
+  hero.ctl.body.x = target.x - 30;
+  tick();
+  for (let swing = 1; swing <= 3; swing++) {
+    const hp = target.hp;
+    tick('attack');
+    assert.equal(hero.combat.comboStep, swing);
+    assert.ok(target.hp < hp);
+    if (swing < 3) {
+      assert.ok(target.hp > 0);
+      for (let i = 0; i < 15; i++) tick(target.x - hero.ctl.anim.x > 20 ? 'right' : undefined);
+    }
+  }
+  assert.equal(target.hp, 0);
+  assert.equal(run.gold, target.gold);
   assert.ok(!enemies.enemies.includes(target));
   assert.equal(run.slain, 1);
 });
 
 test('Timed parry reflects a hostile bolt and restores mana', () => {
-  const { hero, run, enemies, tick } = game();
+  const { hero, run, world, enemies, tick } = game();
   for (let i = 0; i < 20; i++) tick();
   run.mana = 0;
-  enemies.projectiles.push({ x: hero.ctl.anim.x + 3, y: hero.ctl.anim.y - 10,
-    vx: -120, vy: 0, damage: 16, life: 2 });
+  const caster = enemies.enemies.find(e => e.kind === 'gargoyle');
+  const { x, y } = hero.ctl.anim;
+  createOrdnance(world, enemies.projectiles).fire(caster, 'bolt', x + 16, y - 10, -136, 0, 11);
   tick('guard');
+  assert.equal(hero.combat.parryTimer, run.parryWindow);
+  for (let i = 0; i < 5 && enemies.projectiles.length; i++) tick('guard');
+  assert.equal(hero.combat.parryTimer, 0);
   assert.equal(run.parries, 1);
-  assert.ok(run.mana >= 18);
+  assert.ok(run.mana >= 20);
   assert.equal(run.hp, run.maxHp);
   assert.equal(enemies.projectiles.length, 0);
   const reflected = hero.combat.projectiles[0];
+  assert.equal(reflected.target, caster);
   assert.ok(reflected.friendly && reflected.vx > 0);
 });
 
@@ -248,7 +357,7 @@ test('Ignis Rex · phases 1 → 2 → 3 → victory', () => {
   const phases = new Set([run.bossPhase]);
   // Place friendly bolts at the moving target. Collision, HP thresholds
   // and the terminal state belong to the actual enemy update.
-  for (let i = 0; i < 20 && !run.victory; i++) {
+  for (let i = 0; i < 20 && run.bossHp > 0; i++) {
     const { x, y } = enemies.getBoss();
     hero.combat.projectiles.push({ x, y, vx: 0, vy: 0, damage: 36, life: 1, friendly: true, kind: 'fire' });
     tick();
@@ -256,6 +365,8 @@ test('Ignis Rex · phases 1 → 2 → 3 → victory', () => {
   }
   assert.deepEqual([...phases], [1, 2, 3]);
   assert.equal(run.bossHp, 0);
+  for (let i = 0; i < 140 && !run.victory; i++) tick();
+  assert.equal(run.gold, 500);
   assert.equal(run.bossDefeated, true);
   assert.equal(run.victory, true);
 });

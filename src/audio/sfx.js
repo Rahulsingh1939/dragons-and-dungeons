@@ -1,6 +1,15 @@
 import { registerSynthAlias } from '../../engine/pixelcore.js';
 import { EVENTS as E } from '../state.js';
 
+// A short hammer transient and a pitched metallic ring share the same accents.
+export function anvilTracks() {
+  const steps = '....|..X.|....|...x ....|....|..X.|....';
+  return [
+    { voice: 'hat', note: 'A7', gain: .19, len: .22, steps },
+    { voice: 'bell', notes: ['D6', 'A5', 'Eb6'], gain: .16, len: .35, steps },
+  ];
+}
+
 export function defineParticles(ps) {
   function type(burst, speed, life, colors, gravity, extra = {}) {
     return ps.define({ burst, speed, life, colors, gravity, angle: -90, spread: 135,
