@@ -1,3 +1,4 @@
+import { WORLD_W } from '../state.js';
 import {
   RAMP_BONE as B,
   RAMP_STEEL as S,
@@ -57,6 +58,9 @@ export function populate(enemies) {
 export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 export function act(e, dt, hero, h, fx) {
+  // Displaced foes can walk back to their patrol without teleporting to its edge.
+  const left = Math.max(e.w / 2, Math.min(e.left, e.x));
+  const right = Math.min(WORLD_W - e.w / 2, Math.max(e.right, e.x));
   e.timer += dt;
   e.age += dt;
   const dx = h.x + h.w / 2 - e.x,
@@ -113,7 +117,9 @@ export function act(e, dt, hero, h, fx) {
     if (e.timer >= 0.2) start('recover');
   } else if (e.state === 'dive') {
     const t = Math.min(e.timer / 1.35, 1);
-    e.x = e.fromX + (e.toX - e.fromX) * t;
+    // Integrate the dive so a hit does not snap back to the original path.
+    const previous = (e.timer - dt) / 1.35;
+    e.x += (e.toX - e.fromX) * (t - previous);
     e.y = e.fromY + (e.low - e.fromY) * Math.sin(t * Math.PI);
     if (!e.struck && overlaps(h, { x: e.x - 9, y: e.y - 15, w: 18, h: 15 })) {
       hero.takeDamage(14, e.x);
@@ -140,8 +146,9 @@ export function act(e, dt, hero, h, fx) {
   }
   if (fly && e.state !== 'dive') e.y += (e.homeY + 9 * Math.sin(e.age * 3) - e.y) * Math.min(1, dt * 7);
   if (gob && e.state !== 'recover') e.y = e.homeY;
-  e.x = clamp(e.x + e.vx * dt, e.left, e.right);
-  e.vx *= Math.exp(-11 * dt);
+  const next = e.x + e.vx * dt;
+  e.x = clamp(next, left, right);
+  e.vx = e.x === next ? e.vx * Math.exp(-11 * dt) : 0;
 }
 
 function legs(p, e, color, width) {
@@ -207,7 +214,7 @@ function goblin(p, e, raise, bob) {
   line(-5, -12, -9, -11 - raise * 9, 3, G[3]);
   if (raise) {
     oval(-9, -12 - raise * 9, 3, 3, O[3]);
-    glint(-9, -15 - raise * 9);
+    glint(-9, -15 - raise * 9, 3 + raise * 3);
   }
   line(3, -11, 10, -10 + bob, 3, G[2]);
   line(9, -7 + bob, 13, y - 2, 2, A[2]);
@@ -246,7 +253,7 @@ function gargoyle(p, e, raise) {
     line(x, -13, x + 2, -13, 1, F[4], 185);
   }
   line(5, -9, 10, -9 + raise * 3, 2, C[3], 120);
-  if (raise) glint(10, -10, raise * 6);
+  if (raise) glint(10, -10, 3 + raise * 4);
 }
 
 function sentinel(p, e, raise, bob) {
@@ -264,7 +271,7 @@ function sentinel(p, e, raise, bob) {
     poly(O[3], [x - 6, y - 4, x + 4, y - 6, x + 6, y + 3, x + 3, y + 5, x - 5, y + 4]);
     line(x - 4, y - 3, x + 4, y - 4, 2, S[3]);
     line(x - 3, y, x + 2, y + 2, 1, F[3], 135);
-    if (raise) glint(x, y - 5, raise * 5);
+    if (raise) glint(x, y - 5, 3 + raise * 4);
     line(0, -19, s * 6, -22, 2, F[2], 145);
     line(s * 6, -22, s * 8, -27, 1, F[3], 145);
   }
@@ -281,7 +288,7 @@ export function drawEnemy(r, e) {
   painters[e.kind](p, e, raise, Math.round(Math.sin(e.age * 4)));
   if (e.hp < e.maxHp) {
     const x = Math.round(e.x) - 9,
-      y = Math.round(e.y) - e.h - 10;
+      y = Math.round(e.y) - e.h - 10 - (raise ? 14 : 0);
     r.fx.style(overlay);
     r.fx.rect(x - 1, y - 1, 20, 4, ink, 1);
     r.fx.rect(x, y, Math.ceil((18 * e.hp) / e.maxHp), 2, C[4], 1);

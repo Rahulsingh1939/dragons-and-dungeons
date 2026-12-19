@@ -56,7 +56,7 @@ export function createEnemySystem(world, app, run) {
     function receive(e, zones) {
       if (atk && atk.id !== e.hitId && zones.some((z) => overlaps(atk, z))) {
         e.hitId = atk.id;
-        damage(e, atk.damage, atk.facing * atk.knockback);
+        damage(e, atk.damage, (atk.facing ?? 1) * (atk.knockback ?? 0));
       }
       for (let j = shots.length - 1; j >= 0 && e.hp > 0; j--) {
         const p = shots[j];
@@ -76,8 +76,8 @@ export function createEnemySystem(world, app, run) {
     }
     if (!boss.dead) {
       boss.flash = Math.max(0, boss.flash - dt);
-      if (boss.active && boss.hp > 0) {
-        receive(boss, hurtboxes(boss));
+      if (boss.active && boss.state !== 'dying') {
+        if (boss.hp > 0) receive(boss, hurtboxes(boss));
         fight.checkHealth(x);
       }
       fight.tick(dt, hero, box);
