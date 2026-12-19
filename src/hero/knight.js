@@ -1,4 +1,4 @@
-import { createHero, Z } from '../../engine/pixelcore.js';
+import { createHero, waveStrip, ribbonDraw, Z } from '../../engine/pixelcore.js';
 import {
   RAMP_STEEL as steel, RAMP_CRIMSON as red, RAMP_GOLD as gold, RAMP_EMBER as fire,
   RAMP_FROST as ice, OUTLINE_DARK, LIGHT_FROST, LIGHT_TORCH,
@@ -8,11 +8,9 @@ import { VIEW_H } from '../state.js';
 export const HERO_H = 26;
 
 export function createKnight(world) {
-  return createHero({
+  const rig = createHero({
     H: HERO_H, build: 1.24, head: 0.31, skin: steel, top: steel, legs: steel,
     outline: OUTLINE_DARK, name: 'hero', z: Z.HERO, eyes: false, folds: 0,
-    cloth: { joint: 'neck', ramp: red, n: 10, seg: 2, w0: 6, w1: 11,
-      gravity: 235, breeze: 38, carry: 1, flutter: 24, rise: 15 },
     ground: (x, y) => world.map.groundBelow(x, y - 2, VIEW_H),
     parts: {
       helm: { ramp: steel, layer: 'head' },
@@ -34,6 +32,24 @@ export function createKnight(world) {
       fig.capsule(-3, J.hipV, 3, J.hipV, 1, 1, trimGold);
     },
   });
+  const xs = new Float32Array(12), ys = new Float32Array(12);
+  const wind = new Float32Array(2), neck = new Float64Array(2);
+  let phase = 0;
+  function updateCape(a, dt) {
+    const { R } = rig;
+    R.at(R.J.neckU, R.J.neckV, neck);
+    world.wind.sample(a.x, a.y, wind);
+    const speed = Math.min(1, Math.abs(a.vx - wind[0]) / 155);
+    phase = dt ? (phase + dt * (1.3 + speed)) % 1 : 0;
+    waveStrip(xs, ys, xs.length, rig.x + neck[0], rig.y + neck[1],
+      -a.facing * (0.65 + speed), 1 - 0.53*speed - a.vy/460 + wind[1]/150,
+      16 + 7*speed, 1 + 2.5*speed, 1.15, phase, 2);
+  }
+  function drawCape(b) {
+    b.style({ z: Z.HERO + 0.004, occ: 0, emis: 12 });
+    ribbonDraw(b, xs, ys, xs.length, 5, 10, red, { base: 3, min: 0.82, twist: 1.4, cyc: phase });
+  }
+  return Object.assign(rig, { updateCape, drawCape });
 }
 
 // Drive the near arm through its IK target. Project the actual grip after posing.
@@ -47,6 +63,7 @@ export function poseKnight(rig, c) {
 }
 
 export function drawKnight(r, rig, c, run) {
+  rig.drawCape(r.batch);
   rig.draw(r);
   const { R } = rig, { J } = R, d = c.facing;
   const pt = new Float64Array(2);

@@ -40,7 +40,7 @@ export function swingBox(c, a) {
 }
 
 export function bladeAngle(c) {
-  if (!c.attackTimer) return c.dashTimer ? 0.18 : 1.09;
+  if (!c.attackTimer) return c.dashTimer ? 0.18 : 2.64;
   const { from, to } = c.aerial ? air : strikes[c.comboStep - 1];
   const t = 1 - c.attackTimer / c.attackDuration;
   return from + (to - from) * (1 - (1-t)**2);
