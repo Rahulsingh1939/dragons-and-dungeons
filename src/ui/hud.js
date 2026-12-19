@@ -114,7 +114,7 @@ export function createHud(app) {
   return function drawVitals(ui, r, cam) {
     callouts(ui, r, cam);
     vitals(ui, r);
-    track(ui, r, app.scene?.inspect?.().x ?? cam.x + 240);
+    track(ui, r, app.scene?.inspect?.()?.x ?? cam.x + 240);
     zone(ui, r);
     if (r.bossActive && !r.bossDefeated) {
       const hp = r.bossHp / r.bossMaxHp;

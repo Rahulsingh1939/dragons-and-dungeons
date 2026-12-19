@@ -1,7 +1,8 @@
 import { font } from '../../engine/pixelcore.js';
 import { CLASSES } from '../state.js';
-import { ink, gold, bronze, ivory, silver, tiny, body, bold, large, shade, diamond, rule, label, card, classes, clock, cardAt, moveSelection } from './art.js';
+import { ink, gold, bronze, ivory, silver, tiny, body, bold, large, shade, diamond, rule, label, card, classes, clock, cardAt, moveSelection, icon, emblem } from './art.js';
 
+const trophy = icon('.wwggggg./gbwgggbbg/g.wgggb.g/.gbggbbg./...bgb.../....g..../...ggb.../..wgggb..');
 const blessings = Object.values(CLASSES);
 
 function sky(ui, t) {
@@ -107,7 +108,11 @@ export function createTitle(initial, store) {
     for (const s of [-1, 1]) diamond(ui, 240 + s * (113 + Math.round(beat * 2)), 220, 2, gold);
     label(ui, 'PRESS ENTER OR SPACE TO DESCEND', 240, 217, ivory, bold, 'center', 0.88 + beat * 0.12);
     const { wins, bestTime, bestGold } = store.data;
-    if (wins) label(ui, 'VICTORIES: ' + wins + '  ·  BEST TIME: ' + clock(bestTime) + '  ·  BEST GOLD: ' + bestGold, 240, 235, gold);
+    if (wins) {
+      const record = 'VICTORIES: ' + wins + '  ·  BEST TIME: ' + clock(bestTime) + '  ·  BEST GOLD: ' + bestGold;
+      emblem(ui, trophy, 234 - Math.round(font.measure(record, tiny) / 2), 237);
+      label(ui, record, 246, 235, gold);
+    }
     ui.rect(0, 248, 480, 22, ink, 0.7);
     label(ui, 'A/D MOVE   SPACE JUMP   J SLASH   K DASH   L PARRY   U SPELL   H HEAL   E USE   ESC PAUSE', 240, 256, silver);
   }
