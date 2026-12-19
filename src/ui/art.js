@@ -68,26 +68,29 @@ const daggers = icon(
 
 export const classes = [shield, flame, daggers].map(img => scaleIcon(img, 2));
 export const cardX = i => 240 + (i - 1) * 122;
-export function cardAt(p) {
-  if (!p || p.y < 108 || p.y >= 199) return -1;
-  return classes.findIndex((_, i) => Math.abs(p.x - cardX(i)) < 56);
+const altarLayout = { y: 108, height: 91, inset: 0 };
+export const titleLayout = { y: 95, height: 80, inset: 4 };
+export function cardAt(p, layout = altarLayout) {
+  if (!p || p.y < layout.y || p.y >= layout.y + layout.height) return -1;
+  return classes.findIndex((_, i) => p.x >= cardX(i) - 56 && p.x < cardX(i) + 56);
 }
-export function card(ui, i, name, img, active, pressed) {
-  const x = cardX(i), y = pressed ? 109 : 108;
-  frame(ui, x - 56, y, 112, 91, active);
+export function card(ui, i, name, img, active, pressed, layout = altarLayout) {
+  const x = cardX(i), y = layout.y + Number(pressed);
+  frame(ui, x - 56, y, 112, layout.height, active);
   const c = active ? gold : 0x82748a;
   if (active) {
     diamond(ui, x, y, 5, bronze);
     diamond(ui, x, y, 3, gold);
     diamond(ui, x, y, 1, ivory);
   }
+  const top = y - layout.inset;
   for (const s of [-1, 1]) {
-    diamond(ui, x + s * 23, y + 20, 1, c);
-    ui.rect(x + (s < 0 ? -42 : 27), y + 20, 15, 1, c);
+    diamond(ui, x + s * 23, top + 20, 1, c);
+    ui.rect(x + (s < 0 ? -42 : 27), top + 20, 15, 1, c);
   }
-  emblem(ui, img, x, y + 21);
-  label(ui, name, x, y + 39, active ? gold : ivory, bold);
-  ui.rect(x - 43, y + 50, 86, 1, active ? bronze : 0x38334a);
+  emblem(ui, img, x, top + 21);
+  label(ui, name, x, top + 39, active ? gold : ivory, bold);
+  ui.rect(x - 43, top + 50, 86, 1, active ? bronze : 0x38334a);
   return { x, y };
 }
 

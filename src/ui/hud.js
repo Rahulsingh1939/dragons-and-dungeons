@@ -1,5 +1,5 @@
 import { font, scaleFont } from '../../engine/pixelcore.js';
-import { BIOMES, WORLD_W, RELICS } from '../state.js';
+import { BIOMES, WORLD_W, RELICS, EVENTS } from '../state.js';
 import { ink, gold, ivory, silver, bronze, tiny, body, bold, frame, diamond, rule, icon, emblem, label, clock } from './art.js';
 
 const helm = icon(
@@ -7,6 +7,8 @@ const helm = icon(
 const full = icon('.ggg./.bbb./.l.m./lwwwm/lorrd/wrrrd/lrddd/.mmd.');
 const empty = icon('.mmm./.nnn./.l.m./lmmmn/l...n/l...n/m...n/.mmn.');
 const coin = icon('..ggg../.gwggb./gwgbggb/gwgbggb/gggbggb/.bgggb./..bbb..');
+const speaker = icon('...l...m/..wl.m../lwwl..m./lwwl..m./lwwl..m./..wl.m../...l...m');
+const silent = icon('...l...../..wl...../lwwl.r.r./lwwl..r../lwwl.r.r./..wl...../...l.....');
 const knight = icon('..gg./.wwl./wwwww/wiiiw/.lml./..w..');
 export const relicIcons = [
   icon('....g..../.o..w..o./..ogwgo../..grorg../gwwowowwg/..grorg../..ogwgo../.o..w..o./....g....'),
@@ -19,7 +21,10 @@ function meter(ui, x, y, w, h, fraction, ramp, trail = 0) {
   const fill = size(fraction);
   ui.rect(x - 1, y - 1, w + 2, h + 2, ink);
   ui.rect(x, y, w, h, 0x332332);
-  if (trail > fraction) ui.rect(x, y, size(trail), h, ivory);
+  if (trail > fraction) {
+    ui.rect(x, y, size(trail), h, ivory);
+    ui.rect(x, y + h - 2, size(trail), 2, gold);
+  }
   if (!fill) return;
   ui.rect(x, y, fill, h, ramp[0]);
   ui.rect(x, y, fill, h - 1, ramp[1]);
@@ -27,7 +32,7 @@ function meter(ui, x, y, w, h, fraction, ramp, trail = 0) {
   ui.rect(x + fill - 1, y, 1, h - 1, ivory);
 }
 
-function vitals(ui, r) {
+function vitals(ui, r, combo) {
   frame(ui, 8, 8, 122, 26);
   diamond(ui, 21, 21, 11, bronze);
   diamond(ui, 21, 21, 10, ink);
@@ -44,8 +49,20 @@ function vitals(ui, r) {
   label(ui, String(r.gold), 79, 39, gold, tiny, 'left');
   r.relics.forEach((name, i) => {
     const idx = RELICS.findIndex(rel => rel.name === name);
-    if (idx >= 0) emblem(ui, relicIcons[idx], 104 + 12 * i, 41);
+    if (idx < 0) return;
+    const x = 8 + i * 48;
+    ui.rect(x, 48, 46, 13, ink, 0.8);
+    emblem(ui, relicIcons[idx], x + 7, 54);
+    label(ui, name.split(' ')[0], x + 15, 52, gold, tiny, 'left');
   });
+  if (combo >= 2) {
+    const y = r.relics.length ? 65 : 49;
+    const pulse = 0.8 + 0.2 * Math.sin(r.elapsed * 14);
+    const text = combo + (combo === 3 ? 'x EMBER SLAM!' : 'x COMBO');
+    ui.rect(8, y, font.measure(text, bold) + 12, 14, ink, 0.75);
+    ui.rect(8, y, 2, 14, 0xff6524, pulse);
+    label(ui, text, 14, y + 3, combo === 3 ? 0xff9034 : gold, bold, 'left', pulse);
+  }
 }
 
 function track(ui, r, heroX) {
@@ -57,6 +74,8 @@ function track(ui, r, heroX) {
   }
   emblem(ui, knight, 394 + Math.round(71 * Math.min(1, Math.max(0, heroX / WORLD_W))), 15);
   label(ui, clock(r.elapsed), 395, 23, ivory, tiny, 'left');
+  emblem(ui, r.muted ? silent : speaker, 432, 41);
+  label(ui, r.muted ? 'MUTED' : '[M] MUTE', 471, 39, r.muted ? gold : silver, tiny, 'right');
   label(ui, 'SLAIN ' + r.slain, 465, 23, gold, tiny, 'right');
 }
 
@@ -73,11 +92,17 @@ function zone(ui, r) {
 }
 
 function boss(ui, r, trail) {
-  const heat = r.bossPhase === 3 ? 0.5 + 0.5 * Math.sin(r.elapsed * 7) : 0;
+  const heat = r.bossPhase >= 3 ? 0.65 + 0.35 * Math.sin(r.elapsed * 7) : 0;
   label(ui, r.bossName, 240, 237, gold, bold);
   frame(ui, 78, 248, 324, 13, true);
   meter(ui, 81, 251, 318, 7, r.bossHp / r.bossMaxHp, [0x791321, 0xcb311f, 0xff8c32], trail);
-  if (heat) ui.rect(81, 251, Math.round(318 * r.bossHp / r.bossMaxHp), 6, 0xffab22, heat * 0.72);
+  if (heat) {
+    for (const side of [-1, 1]) {
+      ui.rect(78, side < 0 ? 246 : 261, 324, 2, 0xff4010, heat);
+      ui.rect(78, 254 + side * 6, 324, 1, 0xffb52d, heat);
+      ui.rect(239 + side * 162, 248, 2, 13, 0xff6524, heat);
+    }
+  }
   for (const pct of [0.30, 0.65]) {
     const x = 81 + Math.round(318 * pct);
     ui.rect(x, 251, 1, 7, ink);
@@ -110,18 +135,32 @@ function callouts(ui, r, cam) {
 }
 
 export function createHud(app) {
-  let trail = 1, last = 0;
+  let bossDisplayHp, previousHp, holdUntil, last = 0;
+  // Older hero builds publish the current chain only on attack.
+  let step = 0, expires = 0;
+  app.events?.on?.(EVENTS.HERO_ATTACK, ({ combo }) => {
+    step = combo;
+    expires = app.sceneTick + 40;
+  });
   return function drawVitals(ui, r, cam) {
     callouts(ui, r, cam);
-    vitals(ui, r);
+    if (r.elapsed < last) step = 0;
+    vitals(ui, r, r.comboCount ?? (app.sceneTick < expires ? step : 0));
     track(ui, r, app.scene?.inspect?.()?.x ?? cam.x + 240);
     zone(ui, r);
     if (r.bossActive && !r.bossDefeated) {
-      const hp = r.bossHp / r.bossMaxHp;
-      if (last > r.elapsed) trail = 1;
-      trail = hp + Math.max(0, trail - hp) * Math.exp(-4 * Math.max(0, r.elapsed - last));
-      boss(ui, r, trail);
-    } else trail = 1;
+      const hp = r.bossHp;
+      if (bossDisplayHp == null || r.elapsed < last || hp > previousHp) {
+        bossDisplayHp = hp;
+        holdUntil = r.elapsed;
+      } else if (hp < previousHp) {
+        holdUntil = r.elapsed + 0.14;
+      }
+      const dt = Math.max(0, r.elapsed - Math.max(last, holdUntil));
+      bossDisplayHp = hp + (bossDisplayHp - hp) * Math.exp(-5 * dt);
+      previousHp = hp;
+      boss(ui, r, bossDisplayHp / r.bossMaxHp);
+    } else bossDisplayHp = null;
     last = r.elapsed;
   };
 }
