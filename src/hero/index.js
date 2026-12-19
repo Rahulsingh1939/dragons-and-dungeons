@@ -4,17 +4,17 @@
  * Owner: Agent 2 (codex-rahultech)
  */
 import {
-  setFrame, Z, createMoverWorld, createPlatformer, createPilot, createHero,
+  setFrame, Z, createMoverWorld, createPlatformer, createPilot,
 } from '../../engine/pixelcore.js';
 import { VIEW_W, VIEW_H, BOSS_ARENA, EVENTS, addFloatingText } from '../state.js';
 import {
-  RAMP_SKIN, RAMP_STEEL, RAMP_CRIMSON, RAMP_OBSIDIAN, RAMP_EMBER, RAMP_FROST,
-  LIGHT_FROST, OUTLINE_DARK,
+  RAMP_STEEL, RAMP_CRIMSON, RAMP_EMBER, RAMP_FROST,
+  LIGHT_FROST,
 } from '../palette.js';
 
 setFrame(VIEW_W, VIEW_H);
 
-const HERO_H = 26;
+import { HERO_H, createKnight, poseKnight, drawKnight } from './knight.js';
 
 /**
  * Create hero controller, rig, combat state, projectiles, and autopilot.
@@ -28,21 +28,7 @@ export function createHeroSystem(world, app, run) {
     onEvent: (type, e) => app.events.emit(type === 'jump' ? EVENTS.HERO_JUMP : EVENTS.HERO_LAND, e),
   });
 
-  const rig = createHero({
-    H: HERO_H,
-    skin: RAMP_SKIN,
-    top: RAMP_STEEL,
-    legs: RAMP_OBSIDIAN,
-    hair: RAMP_CRIMSON,
-    brow: RAMP_OBSIDIAN[0],
-    outline: OUTLINE_DARK,
-    head: 0.30,
-    z: Z.HERO,
-    name: 'hero',
-    face: true,
-    cloth: { joint: 'neck', ramp: RAMP_CRIMSON, n: 6 },
-    ground: (x, y) => world.map.groundBelow(x, y - 2, VIEW_H),
-  });
+  const rig = createKnight(world);
 
   const pilot = createPilot(ctl, [
     { to: 752 },
@@ -52,6 +38,7 @@ export function createHeroSystem(world, app, run) {
 
   const combat = {
     facing: 1,
+    bladeAngle: 1.09,
     attackTimer: 0,
     attackCooldown: 0,
     comboStep: 0,
@@ -219,6 +206,8 @@ export function createHeroSystem(world, app, run) {
     }
 
     rig.update(dt, ctl.anim, world.wind.sample);
+    combat.bladeAngle = combat.attackTimer ? combat.attackTimer * 10 - 0.7 : 1.09;
+    poseKnight(rig, combat);
   }
 
   function getAttackHitbox() {
@@ -277,7 +266,7 @@ export function createHeroSystem(world, app, run) {
       r.fx.rect(Math.round(a.x - 5), Math.round(a.y - 22), 10, 20, RAMP_CRIMSON[3], a.life * 3.0);
     }
 
-    rig.draw(r);
+    drawKnight(r, rig, combat, run);
 
     // Sword slash arc VFX
     const hb = getAttackHitbox();
