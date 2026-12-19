@@ -6,8 +6,7 @@
 import {
   setFrame, bakeScene, layerStack, Z,
   createTilemap, createCollider, createWind, createLife, createLamp,
-  shapeMask, shapeFn, formRelief, formPlane, patternOf, paintSurface,
-  bakeOcclusion, withUrlEnv, blendEnv, hexToLinear,
+  withUrlEnv, blendEnv, hexToLinear,
 } from '../../engine/pixelcore.js';
 import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, EVENTS, biomeAt } from '../state.js';
 import {
@@ -15,7 +14,9 @@ import {
   LIGHT_TORCH, LIGHT_LAVA, LIGHT_MOON,
 } from '../palette.js';
 
-const S = setFrame(VIEW_W, VIEW_H);
+import { stages } from "./architecture.js";
+
+setFrame(VIEW_W, VIEW_H);
 
 /**
  * Build the 8px collision grid for the 2400x270 dungeon across all 3 biomes.
@@ -92,6 +93,9 @@ export function createBiomeEnvs() {
   const base = (over) => withUrlEnv(stack.apply({
     palette: PALETTE_NAME,
     areas: [],
+    rim: { plane:true, width:2, gain:.5, minThick:6 },
+    shafts: { mode:'parallel', dir:[-.35,.92], intensity:.27, color:LIGHT_MOON, levels:3,
+      bars:{x:240,y:14,width:14,count:5,pitch:53,length:220} },
     bloom: { threshold: 0.72, strength: 0.55, halo: 0 },
     lights: { dither: 0.02 },
     ...over,
@@ -99,22 +103,24 @@ export function createBiomeEnvs() {
 
   const crypts = base({
     sky: { top: [0.014, 0.022, 0.044], bottom: [0.042, 0.062, 0.10] },
-    ambient: { near: [0.10, 0.13, 0.20], far: [0.16, 0.21, 0.30] },
+    ambient: { near: [0.17, 0.22, 0.29], far: [0.16, 0.21, 0.30] },
     sun: { dir: [-0.35, 0.92], color: LIGHT_MOON, intensity: 0.65 },
     fog: { near: [0.03, 0.05, 0.09], far: [0.07, 0.10, 0.16], start: 0.55 },
   });
 
   const foundry = base({
+    shafts: { intensity:0 },
     sky: { top: [0.032, 0.014, 0.012], bottom: [0.12, 0.042, 0.018] },
-    ambient: { near: [0.16, 0.10, 0.08], far: [0.22, 0.12, 0.08] },
+    ambient: { near: [0.32, 0.17, 0.12], far: [0.22, 0.12, 0.08] },
     sun: { dir: [0.15, -0.88], color: LIGHT_LAVA, intensity: 0.55 },
     fog: { near: [0.08, 0.035, 0.02], far: [0.16, 0.06, 0.025], start: 0.50 },
   });
 
   const sanctum = base({
+    shafts: { intensity:0 },
     sky: { top: [0.024, 0.010, 0.016], bottom: [0.14, 0.045, 0.020] },
-    ambient: { near: [0.14, 0.09, 0.10], far: [0.20, 0.10, 0.09] },
-    sun: { dir: [0.25, 0.85], color: hexToLinear(0xffb454), intensity: 0.55 },
+    ambient: { near: [0.28, 0.14, 0.18], far: [0.20, 0.10, 0.09] },
+    sun: { dir: [0.25, 0.85], color: hexToLinear(0xffb454), intensity: 0.82 },
     fog: { near: [0.07, 0.03, 0.025], far: [0.14, 0.05, 0.03], start: 0.48 },
   });
 
@@ -139,53 +145,7 @@ export function createWorldSystem(app, run) {
     size: [grid.pxW, grid.pxH],
     layers: stack.layers,
     grid,
-    stages: [
-      {
-        name: 'far_vaults',
-        paint(ctx) {
-          const F = ctx.layers.far;
-          for (let x = 0; x < F.w; x += 64) {
-            F.brush({ z: Z.BG2, occ: 0 }).rect(x, 12, 14, F.h - 12, RAMP_CRYPT[1]);
-            F.brush({ z: Z.BG2, occ: 0 }).rect(x, 12, 64, 16, RAMP_CRYPT[1]);
-          }
-        },
-      },
-      {
-        name: 'mid_arches',
-        paint(ctx) {
-          const M = ctx.layers.mid;
-          for (let x = 20; x < M.w; x += 88) {
-            M.brush({ z: Z.BG1, occ: 0 }).rect(x, 16, 18, M.h - 16, RAMP_ASHLAR[1]);
-            M.brush({ z: Z.BG1, occ: 0 }).rect(x - 4, 16, 26, 8, RAMP_ASHLAR[2]);
-          }
-        },
-      },
-      {
-        name: 'play_ground',
-        paint(ctx) {
-          const P = ctx.layers.surface;
-          const s = ctx.surface;
-          if (!s) return;
-          const body = shapeMask(s.solid, s.w, s.h);
-          const crust = shapeFn(0, 0, s.w, s.h, (x, y) => (s.solid[y * s.w + x] && s.up[y * s.w + x] <= 2 ? 1 : 0));
-          paintSurface(
-            P,
-            body,
-            formRelief({ surface: s, round: S.px(6), bumps: [[0.03, S.len(8)]], seed }),
-            { ramp: RAMP_ASHLAR, body: 2, pattern: patternOf('courses', { cell: [28, 8], seed }), wear: 0.3, occ: 255, seed },
-            { z: Z.SURFACE },
-          );
-          paintSurface(
-            P,
-            crust,
-            formPlane({ pitch: 60 }),
-            { ramp: RAMP_CRYPT, body: 3, occ: 255 },
-            { z: Z.SURFACE, ztest: false },
-          );
-          bakeOcclusion(P);
-        },
-      },
-    ],
+    stages,
   });
 
   const wind = createWind({ x: 8, gust: 14, seed });
