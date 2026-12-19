@@ -1,6 +1,5 @@
 import {
   Z,
-  OCC_CAST,
   shapeFn,
   shapeRect,
   shapePoly,
@@ -19,6 +18,7 @@ import {
   RAMP_IRON as iron,
   RAMP_CRIMSON as red,
   RAMP_GOLD as gold,
+  RAMP_WOOD as wood,
   RAMP_MOSS as moss,
   RAMP_EMBER as fire,
   RAMP_WATER as water,
@@ -26,7 +26,7 @@ import {
 
 // Work in layer pixels. At the centre of the camera the two thresholds project
 // to 384/586 in the vaults, 552/989 in the arcade and 840/1680 on the floor.
-function workshop(layer, z, seed) {
+function workshop(layer, z, seed, light = undefined) {
   let n = seed | 0;
   const roll = (max) => (((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296) * max) | 0;
   const paint = (shape, ramp, body, cell, form, extra) =>
@@ -34,7 +34,7 @@ function workshop(layer, z, seed) {
       layer,
       shape,
       form ?? formRelief({ shape, round: 5, bumps: [[0.045, 5]], seed }),
-      { ramp, body, seed, occ: 0, wear: 0.12, pattern: cell && patternOf('courses', { cell, seed }), ...extra },
+      { ramp, body, seed, occ: 0, light, wear: 0.12, pattern: cell && patternOf('courses', { cell, seed }), ...extra },
       { z, ztest: false },
     );
   const drum = (x, y, w, h, ramp, body, cell, horizontal = false) =>
@@ -45,7 +45,7 @@ function workshop(layer, z, seed) {
       cell,
       formRound({ of: horizontal ? 'cylinderX' : 'cylinder', box: [x, y, w, h] }),
     );
-  const pen = (emis = 0, occ = 0) => layer.brush({ z, ztest: false, occ, emis });
+  const pen = (emis = 0, occ = 0) => layer.brush({ z, ztest: false, occ, emis, mat: light ?? 0 });
   return { paint, drum, pen, roll };
 }
 
@@ -135,20 +135,29 @@ function hoard(kit, left, right, base, height, detail) {
         5 * Math.sin(x * 0.12) +
         2 * Math.sin(x * 0.48),
     );
-  paint(
-    shapeFn(left, base - height - 8, right - left, height + 24, (x, y) => +(y >= rim(x))),
-    gold,
-    detail ? 2 : 1,
-    [8, 4],
-  );
+  // When x 2180 first enters view (camera x 1700), it projects to 1364 (mid) or 888 (far).
+  const dais = detail ? 1364 : 888;
+  const gleams = (x, y) => y < 176 + 3 * Math.sin(x * 0.12) + Math.max(0, x - dais);
+  const mound = (lit) =>
+    shapeFn(left, base - height - 8, right - left, height + 24, (x, y) =>
+      +(y >= rim(x) && gleams(x, y) === lit));
+  paint(mound(false), glass, detail ? 2 : 1, [8, 4]);
+  paint(mound(true), gold, detail ? 2 : 1, [8, 4]);
   if (!detail) return;
   for (let x = left; x < right; x += 2) {
     const y = rim(x);
     for (let j = y; j < base; j += 5 + roll(9)) {
-      pen(roll(5) ? 0 : 46).rect(x, j, 2 + roll(4), 1, gold[2 + roll(j < y + 12 ? 3 : 2)]);
+      const lit = gleams(x, j);
+      const flash = !roll(5);
+      const width = 2 + roll(4);
+      const tone = roll(j < y + 12 ? 3 : 2);
+      pen(lit && flash ? 46 : 0).rect(x, j, width, 1, lit ? gold[2 + tone] : wood[1 + (tone % 2)]);
     }
     if (!roll(12)) {
-      for (let j = 0; j < roll(6) + 1; j++) pen().rect(x, y - j * 2, 6, 1, gold[3]);
+      for (let j = 0; j < roll(6) + 1; j++) {
+        const top = y - j * 2;
+        pen().rect(x, top, 6, 1, gleams(x, top) ? gold[3] : wood[2]);
+      }
     }
   }
 }
@@ -308,7 +317,8 @@ export const brackets = [
 ];
 
 function buttresses({ layers, seed }) {
-  const kit = workshop(layers.surface, Z.WALL, seed);
+  // Keep overlapping torch pools below clipping on the non-casting wall stone.
+  const kit = workshop(layers.surface, Z.WALL, seed, { receive: 0.75 });
   for (const [x, y] of brackets) {
     const ramp = x < 840 ? stone : glass;
     const l = x - 23;
@@ -346,11 +356,9 @@ function masonry({ layers, surface: s, seed }) {
     if (y < 16 || y > 230 || kind > 2) continue;
     const ramp = x < 840 ? stone : glass;
     if (kind === 2) {
-      paint(shapeRect(x, y, len, 9), ramp, 3, [16, 8], null, { occ: 255 });
+      paint(shapeRect(x, y, len, 8), ramp, 3, [16, 8], null, { occ: 255 });
       for (const dx of [6, len - 22])
-        paint(shapePoly([x + dx, y + 8, x + dx + 16, y + 8, x + dx + 8, y + 16]), ramp, 3, null, null, {
-          occ: OCC_CAST,
-        });
+        paint(shapePoly([x + dx, y + 8, x + dx + 16, y + 8, x + dx + 8, y + 16]), ramp, 3);
     }
     for (let start = x; start < x + len; ) {
       const w = Math.min(x + len - start, 16 + roll(19));
@@ -374,8 +382,8 @@ function masonry({ layers, surface: s, seed }) {
     for (let j = 0; j < 10; j++) {
       const u = x + roll(39);
       for (let k = 0; k <= roll(4); k++) {
-        pen(0).rect(u, 222 - k * 2, 5, 2, gold[1]);
-        pen(35).rect(u, 222 - k * 2, 4, 1, gold[3]);
+        pen().rect(u, 222 - k * 2, 5, 2, u > 2180 ? gold[1] : wood[1]);
+        pen(u > 2180 ? 35 : 0).rect(u, 222 - k * 2, 4, 1, u > 2180 ? gold[3] : wood[2]);
       }
     }
   }
@@ -403,6 +411,7 @@ function masonry({ layers, surface: s, seed }) {
   // A thin reflective apron carries the static stone reflection below
   // the live waterline, whose mirror pass also catches the moving actors.
   paint(shapeRect(350, 224, 140, 9), water, 2, null, formPlane({ pitch: 60 }), {
+    occ: 255,
     light: { reflect: 0.5, gloss: 0.65, receive: 0.5 },
   });
   bakeReflection(P, P, { line: 218, x: 350, y: 224, w: 140, h: 9, stretch: 5, onMat: true, seed });

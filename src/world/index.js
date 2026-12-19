@@ -304,9 +304,9 @@ export function createWorldSystem(app, run) {
       life.draw(r.batch, 0, r.camera);
       props.draw(r.batch);
     } else {
-      props.fx(r);
       life.draw(r.batch, 1);
       life.drawFx(r.fx);
+      props.fx(r);
       life.lights(r);
       life.areas(activeEnv);
     }
