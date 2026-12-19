@@ -10,7 +10,8 @@ import {
   LIGHT_GOLD,
 } from '../palette.js';
 import { rig } from './art.js';
-import { skull } from './dragon.js';
+import { BOSS_ARENA } from '../state.js';
+import { skull, slamWarning, slamX } from './dragon.js';
 
 function wing(p, b, near) {
   const { line, poly } = p;
@@ -155,7 +156,44 @@ function head(r, b, h) {
   oval(3, -1, 1, 1, F[5], 200);
   line(11, -1, 13, -1, 1, ink);
   for (const x of [5, 10, 13]) poly(B[4], [x - 2, 2, x + 1, 2, x, 5]);
+  if (b.state === 'breath') {
+    const heat = b.charge;
+    oval(12, 5, 5 + heat * 4, 3 + heat * 4, F[3], 190);
+    oval(12, 5, 3 + heat * 3, 2 + heat * 3, F[5], 255);
+    glint(12, 5, 6 + heat * 6);
+    for (let i = 0; i < 10; i++) {
+      const t = (heat * 1.6 + i * 0.31) % 1;
+      const x = 12 + Math.sin(i * 7 + t * 3) * (5 + 9 * t);
+      line(x, 4 - t * 28, x, 6 - t * 28, 1, F[t < 0.6 ? 5 : 3], 210);
+    }
+    light(12, 5, LIGHT_DRAGON_FIRE, 64 + heat * 60, 1 + heat);
+  }
   light(10, 4, LIGHT_GOLD, 38 + b.charge * 74, 0.2 + b.charge * 0.85);
+}
+
+function slamMarker(r, b) {
+  const remaining = b.duration - b.timer;
+  if (remaining > slamWarning) return;
+  const { line, light, glint } = rig(r, slamX(b), BOSS_ARENA.floorY - 1);
+  const t = 1 - remaining / slamWarning;
+  const pulse = 0.5 + 0.5 * Math.cos(t * Math.PI * 6);
+  for (const dir of [-1, 1]) {
+    let y = 0;
+    for (let i = 0; i < 6; i++) {
+      const x = dir * i * 7;
+      const next = i % 2 ? 2 : -2;
+      line(x, y, x + dir * 7, next, 3, F[2], 145);
+      line(x, y, x + dir * 7, next, 1, F[pulse > 0.5 ? 5 : 4], 240);
+      y = next;
+    }
+  }
+  const radius = 30 - 22 * t;
+  for (let i = 0; i < 24; i++) {
+    const a = i * Math.PI / 12, c = (i + 1) * Math.PI / 12;
+    line(radius * Math.cos(a), 6 * Math.sin(a), radius * Math.cos(c), 6 * Math.sin(c), 1, F[5], 235);
+  }
+  glint(0, -2, 5 + pulse * 4);
+  light(0, -4, LIGHT_DRAGON_FIRE, 80, 1 + pulse);
 }
 
 export function drawDragon(r, b) {
@@ -193,4 +231,5 @@ export function drawDragon(r, b) {
   oval(6, 1, 2, 3, F[5], heat);
   light(6, 1, LIGHT_DRAGON_FIRE, 145, 0.55 + pulse * 0.22 + b.phase * 0.08);
   head(r, b, skull(b));
+  if (b.state === 'slam') slamMarker(r, b);
 }

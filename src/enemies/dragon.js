@@ -2,8 +2,15 @@ import { BOSS_ARENA as arena, EVENTS } from '../state.js';
 import { clamp } from './bestiary.js';
 import { overlaps } from './projectiles.js';
 
+export const slamX = (b) => b.x - b.facing * 51;
+export const slamWarning = 0.55;
 const ground = arena.floorY - 21;
 const bound = (x) => clamp(x, arena.minX + 31, arena.maxX - 31);
+// Wing tips, shoulders, throat, then the heart. Times are seconds after the killing hit.
+const collapse = [
+  [0, -36, -21], [0.14, 18, -30], [0.28, -24, -16], [0.42, 10, -20],
+  [0.56, -14, -5], [0.7, 26, -13], [0.85, -8, 2], [1, 12, -6], [1.18, 5, 0],
+];
 const patterns = {
   1: ['breath', 'swoop'],
   2: ['volley', 'slam', 'breath', 'swoop'],
@@ -37,7 +44,8 @@ export function spawnDragon(hp) {
 export function skull(b) {
   const dive = b.state === 'dive';
   const u = 30 + b.charge * 3 + (dive ? 5 : 0);
-  const v = -21 + Math.sin(b.wingPhase * 0.6) * 2 + b.charge * 9 + (dive ? 14 : 0);
+  const droop = b.state === 'dying' ? 30 * Math.min(1, (b.timer / 1.15) ** 2) : 0;
+  const v = droop - 21 + Math.sin(b.wingPhase * 0.6) * 2 + b.charge * 9 + (dive ? 14 : 0);
   return { u, v, x: b.x + u * b.facing, y: b.y + v };
 }
 
@@ -73,13 +81,14 @@ export function createFight(b, app, run, fx) {
     for (let i = -3; i <= 3; i++) {
       const px = x + i * 58;
       if (px < arena.minX || px > arena.maxX) continue;
-      fx.fire(b, kind, px, 19, 0, 45, kind === 'meteor' ? 18 : 15, 295, 0.72 + Math.abs(i) * 0.12);
+      fx.fire(b, kind, px, 19, 0, 45, kind === 'meteor' ? 18 : 15, 295, 0.6);
     }
   }
   function checkHealth(hx) {
     run.bossHp = b.hp;
     if (b.hp <= 0) {
-      enter('dying', 1.45);
+      enter('dying', 1.6);
+      emit(EVENTS.BOSS_ROAR);
       b.explosions = 0;
       fx.reset();
       return;
@@ -127,7 +136,7 @@ export function createFight(b, app, run, fx) {
       emit(EVENTS.BOSS_WAKE);
       roar();
     }
-    const t = Math.min(1, b.timer / b.duration);
+    const t = b.timer + 1e-9 >= b.duration ? 1 : b.timer / b.duration;
     const smooth = t * t * (3 - 2 * t);
     const glide = (y) => {
       b.y = b.fromY + (y - b.fromY) * smooth;
@@ -148,7 +157,7 @@ export function createFight(b, app, run, fx) {
         if (t === 1) {
           b.facing = hx < b.x ? -1 : 1;
           b.aim = hx;
-          enter(b.move, b.move === 'slam' ? 0.8 : 0.6);
+          enter(b.move, b.move === 'slam' ? 0.8 : b.move === 'breath' ? 0.5 : 0.6);
         }
         break;
       case 'breath':
@@ -159,6 +168,8 @@ export function createFight(b, app, run, fx) {
           emit(EVENTS.BOSS_FIRE);
           if (b.move === 'breath') {
             b.fired = 0;
+            b.scorched = false;
+            b.sweepDir = fury && b.cycle % 2 ? -b.facing : b.facing;
             enter('stream', fury ? 0.66 : 0.92);
           } else {
             if (b.move === 'rain') rain(b.aim, 'meteor');
@@ -175,8 +186,8 @@ export function createFight(b, app, run, fx) {
         b.charge = 1;
         while (b.fired < 10 && b.fired / 10 <= t) {
           const head = skull(b);
-          const sweep = (b.fired++ / 9 - 0.5) * (fury && b.cycle % 2 ? -156 : 156);
-          const dx = b.aim + sweep * b.facing - head.x - b.facing * 11;
+          const sweep = (b.fired++ / 9 - 0.5) * 156;
+          const dx = b.aim + sweep * b.sweepDir - head.x - b.facing * 11;
           fire(Math.atan2(arena.floorY - 11 - head.y - 5, dx), 212, 'breath');
         }
         if (t === 1) enter('recover', fury ? 0.22 : 0.6);
@@ -202,7 +213,7 @@ export function createFight(b, app, run, fx) {
       case 'slam':
         glide(ground);
         if (t === 1) {
-          fx.waves(b, b.x - b.facing * 51, arena.floorY, 21);
+          fx.waves(b, slamX(b), arena.floorY, 21);
           emit(EVENTS.BOSS_SLAM);
           enter('recover', 1.2);
         }
@@ -211,11 +222,13 @@ export function createFight(b, app, run, fx) {
         if (t === 1) approach(hx);
         break;
       case 'dying':
-        glide(ground);
-        if (b.explosions <= t * 8) {
-          const i = b.explosions++;
-          b.flash = 0.07;
-          fx.burst(b.x + Math.sin(i * 4) * 27, b.y + Math.cos(i * 3) * 13, 26);
+        b.charge = Math.max(0, 1 - t * 2);
+        b.y = b.fromY + (ground - b.fromY) * Math.min(1, (t / 0.7) ** 2);
+        while (b.explosions < collapse.length && b.timer >= collapse[b.explosions][0]) {
+          const [, u, v] = collapse[b.explosions++];
+          const finale = b.explosions === collapse.length;
+          b.flash = finale ? 0.12 : 0.05;
+          fx.burst(b.x + u * b.facing, b.y + v, finale ? 60 : 20, true);
         }
         if (t === 1) {
           b.active = run.bossActive = false;
