@@ -74,7 +74,7 @@ export const WORLD_STACK = layerStack({
     { name: 'mid', z: 0.68, parallax: 0.52, haze: 0.22 },
     { name: 'far', z: 0.84, parallax: 0.24, haze: 0.48 },
   ],
-  play: 'play',
+  play: 'SURFACE',
   near: [{ name: 'fore', z: 0.14, parallax: 1.15 }],
   haze: { color: 0x121a2a, from: 0.20, to: 0.52 },
 });
@@ -156,7 +156,7 @@ export function createWorldSystem(app, run) {
       {
         name: 'play_ground',
         paint(ctx) {
-          const P = ctx.layers.play;
+          const P = ctx.layers.surface;
           const s = ctx.surface;
           if (!s) return;
           const body = shapeMask(s.solid, s.w, s.h);
