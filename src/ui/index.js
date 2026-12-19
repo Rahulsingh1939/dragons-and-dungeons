@@ -3,10 +3,10 @@
  * src/ui/index.js — Title Screen, Class Selection, Diegetic Pixel HUD, Relic Altar, Victory/Defeat
  * Owner: Agent 4 (codex-main)
  */
-import { font, FONT_UI, FONT_BOLD, FONT_TINY } from '../../engine/pixelcore.js';
+import { createStore, font, FONT_UI, FONT_BOLD, FONT_TINY } from '../../engine/pixelcore.js';
 import { VIEW_W, VIEW_H, CLASSES, RELICS, EVENTS } from '../state.js';
 
-const CLASS_KEYS = /** @type {Array<'vanguard'|'pyromancer'|'shadowblade'>} */ (['vanguard', 'pyromancer', 'shadowblade']);
+import { createTitle } from './title.js';
 
 /**
  * Create UI system handling title overlay, gameplay HUD, relic modal, pause, victory/defeat, and touch buttons.
@@ -14,7 +14,12 @@ const CLASS_KEYS = /** @type {Array<'vanguard'|'pyromancer'|'shadowblade'>} */ (
  * @param {any} store
  */
 export function createUiSystem(app, store) {
-  let selectedClassIdx = 0;
+  // The scene currently uses the legacy positional store constructor.
+  if (store.key == null && store.data == null) {
+    store = createStore({ key: 'emberkeep.save', defaults: { wins: 0, bestTime: null, bestGold: 0 } });
+  }
+  store.load();
+  const title = createTitle(app.param?.('class', 'vanguard'), store);
   let selectedRelicIdx = 0;
 
   function drawBar(ui, x, y, w, h, ratio, fillCol, trailRatio = ratio, trailCol = 0xffffff) {
@@ -24,31 +29,6 @@ export function createUiSystem(app, store) {
     ui.rect(x, y, w, h, 0x1a1824, 0.95);
     if (tr > r) ui.rect(x, y, Math.round(w * tr), h, trailCol, 0.75);
     if (r > 0) ui.rect(x, y, Math.round(w * r), h, fillCol, 1);
-  }
-
-  function updateTitleInput(input, onStart) {
-    if (input.pressed('left')) selectedClassIdx = (selectedClassIdx + CLASS_KEYS.length - 1) % CLASS_KEYS.length;
-    if (input.pressed('right')) selectedClassIdx = (selectedClassIdx + 1) % CLASS_KEYS.length;
-    if (input.pressed('confirm') || input.pressed('jump') || input.pressed('attack')) {
-      onStart(CLASS_KEYS[selectedClassIdx]);
-    }
-  }
-
-  function drawTitle(ui, t) {
-    ui.rect(0, 0, VIEW_W, VIEW_H, 0x06070d, 0.48);
-    font.draw(ui, 'DRAGONS & DUNGEONS', VIEW_W / 2, 42, { font: FONT_BOLD, color: 0xffd260, align: 'center', shadow: 0x09080e });
-    font.draw(ui, 'EMBERKEEP', VIEW_W / 2, 62, { font: FONT_UI, color: 0xff7b42, align: 'center', shadow: 0x09080e });
-
-    const cls = CLASSES[CLASS_KEYS[selectedClassIdx]];
-    ui.rect(VIEW_W / 2 - 132, 108, 264, 58, 0x0e0f18, 0.84);
-    font.draw(ui, `<  ${cls.name}  >`, VIEW_W / 2, 118, { font: FONT_BOLD, color: cls.accentHex, align: 'center', shadow: 0x09080e });
-    font.draw(ui, cls.desc, VIEW_W / 2, 138, { font: FONT_TINY, color: 0xd8dce8, align: 'center', shadow: 0x09080e });
-
-    const blink = Math.sin(t * 4) > -0.35;
-    if (blink) {
-      font.draw(ui, 'PRESS ENTER OR SPACE TO DESCEND', VIEW_W / 2, 194, { font: FONT_UI, color: 0xfff2cc, align: 'center', shadow: 0x09080e });
-    }
-    font.draw(ui, 'A/D MOVE  SPACE JUMP  J SLASH  K DASH  L PARRY  U SPELL  H HEAL', VIEW_W / 2, 236, { font: FONT_TINY, color: 0x9aa4b8, align: 'center' });
   }
 
   function updateOverlayInput(input, run, onRestart, onTitle) {
@@ -138,12 +118,5 @@ export function createUiSystem(app, store) {
     }
   }
 
-  return {
-    store,
-    updateTitleInput,
-    drawTitle,
-    updateOverlayInput,
-    drawHud,
-    getSelectedClass: () => CLASS_KEYS[selectedClassIdx],
-  };
+  return { store, ...title, updateOverlayInput, drawHud };
 }
