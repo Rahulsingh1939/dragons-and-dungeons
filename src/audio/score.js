@@ -105,7 +105,7 @@ export function createSoundtrack(audio, run) {
     seq.update(elapsed, audio?.note ? audio : null);
     elapsed += dt;
   }
-  audio?.setVolume?.('music', .53);
+  audio?.setVolume?.('music', .55);
   reset();
   return { update, reset, finish };
 }
