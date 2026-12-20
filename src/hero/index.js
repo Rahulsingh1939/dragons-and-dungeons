@@ -23,14 +23,30 @@ setFrame(VIEW_W, VIEW_H);
  */
 export function createHeroSystem(world, app, run) {
   const moverWorld = createMoverWorld(world.map);
+  const gate = world.portcullis;
+  const barrier = moverWorld.addSolid(gate.x, gate.y, gate.w, gate.h);
+  let lookAheadX = 0, slideTimer = 0, canCut = false;
   const ctl = createPlatformer(moverWorld, world.spawnX, world.spawnY, {
-    feel: { COYOTE_TIME: 0.1, INPUT_BUFFER: 0.1, JUMP_SPEED: 335, BODY_H: 20 },
+    feel: {
+      COYOTE_TIME: 0.1, INPUT_BUFFER: 0.1, JUMP_SPEED: 335, BODY_H: 20,
+      // Apply release and apex tuning below for ground, wall and air jumps alike.
+      JUMP_CUT_MULT: 1, HALF_GRAV_THRESHOLD: 0,
+      WALL_SLIDE_MAX: 68, WALL_JUMP_X: 165, WALL_JUMP_Y: 315, WALL_REACH: 1,
+    },
     onEvent(type, e) {
+      if (type === 'walljump') {
+        // PixelCore applies gravity after launch. Keep the full kick for this tick.
+        ctl.feel.GRAVITY = 0;
+        combat.facing = e.dir;
+        effects.dust(e.x, e.y);
+        app.events.emit(EVENTS.HERO_JUMP, { ...e, wall: true });
+      }
       if (type === 'jump') app.events.emit(EVENTS.HERO_JUMP, e);
       if (type === 'land') app.events.emit(EVENTS.HERO_LAND, e);
     },
   });
 
+  const gravity = ctl.feel.GRAVITY;
   const rig = createKnight(world);
 
   const devices = heroControls(app);
@@ -40,6 +56,7 @@ export function createHeroSystem(world, app, run) {
     airJump: true, airDash: true, attackBuffer: 0, attackDuration: 0,
     critical: false, hitConfirmed: false, aerial: false, reach: 0, damage: 0,
     ring: 0, ringX: 0, ringY: 0, dashCopies: 0, lavaTimer: 0,
+    plunging: false, shockwave: 0, impactX: 0, impactY: 0, dashJumpBoost: 0,
     facing: 1,
     bladeAngle: 2.64,
     attackTimer: 0,
@@ -60,9 +77,18 @@ export function createHeroSystem(world, app, run) {
   };
   const pilot = showcase(ctl, world, app, run, combat);
 
+  function syncTelemetry() {
+    run.dashCooldownFrac = Math.min(1, combat.dashCooldown / 0.45);
+    run.spellCooldownFrac = Math.min(1, combat.spellCooldown / 0.42);
+    run.parryActive = combat.parryTimer > 0;
+    run.guarding = combat.guarding;
+    run.peakCombo = Math.max(run.peakCombo || 0, run.comboCount || 0);
+  }
+
   function extendCombo() {
     run.comboCount++;
     run.comboTimer = 2.2;
+    syncTelemetry();
   }
 
   function banner(text, color, height) {
@@ -77,12 +103,25 @@ export function createHeroSystem(world, app, run) {
     extendCombo();
     if (!combat.attackTimer || combat.hitConfirmed || damage !== combat.damage) return;
     combat.hitConfirmed = true;
+    const a = ctl.anim;
+    if (combat.aerial && !a.grounded) {
+      canCut = false;
+      ctl.vy = a.vy = -255;
+      ctl.body.rising = true;
+      combat.airDash = true;
+      effects.sparks(a.x + combat.facing * 12, a.y + 3);
+      app.events.emit(EVENTS.HERO_POGO, { x: a.x, y: a.y });
+    }
     if (combat.comboStep === 3) banner('EMBER SLAM!', 0xffd260, 50);
     if (combat.critical) banner('CRIT!', 0xe2f9ff, 65);
   });
 
   function reset() {
-    run.comboCount = run.comboTimer = 0;
+    lookAheadX = slideTimer = 0;
+    canCut = combat.plunging = combat.aerial = false;
+    combat.shockwave = combat.dashJumpBoost = 0;
+    run.staminaWarnTimer = run.hurtVignette = run.parryFlash = 0;
+    run.peakCombo = run.comboCount = run.comboTimer = 0;
     combat.bannerTimer = 0;
     run.comboBanner = '';
     ctl.place(world.spawnX, world.spawnY);
@@ -109,39 +148,28 @@ export function createHeroSystem(world, app, run) {
     combat.spellCooldown = 0;
     combat.projectiles.length = 0;
     combat.afterimages.clear();
+    syncTelemetry();
     poseKnight(rig, combat);
     rig.updateCape(ctl.anim, 0);
   }
 
-  /** @param {number} dt @param {any} input @param {{demo?: boolean}} [opts] */
-  function update(dt, input, opts = {}) {
-    const demo = !!opts.demo;
-    moverWorld.update(dt);
-    if (demo) pilot.update(dt);
-    const keys = demo ? pilot.input : devices.keyboard ?? input;
-    if (!demo) devices.keyboard?.update();
-    const pressed = (name) => keys.pressed(name);
-    const held = (name) => keys.down(name);
-    const a = ctl.anim, body = ctl.body;
-    ctl.feel.RUN_MAX = 154 * run.speedMult;
-    const dir = Math.sign(keys.axisX());
-    const dash = pressed('dash') && combat.dashCooldown <= dt && run.stamina >= 22
-      && (a.grounded || combat.airDash);
-    if (dir && !combat.dashTimer && (!combat.attackTimer || dash)) combat.facing = dir;
-    if (pressed('attack') || (!demo && input.pointer?.pressed && input.pointer.type !== 'touch')) combat.attackBuffer = 0.12;
-    if (combat.attackBuffer && combat.attackCooldown <= dt && !combat.dashTimer && !dash) {
-      startSwing(combat, ctl, run, app, rng);
-      if ((!world.lever.pulled && Math.abs(world.lever.x - a.x) < 28) ||
-          world.chests.some(ch => !ch.opened && Math.abs(ch.x - a.x) < 26)) {
-        world.tryInteract(a.x, a.y);
-      }
+  function updateMovement(dt, keys, dir) {
+    const { anim: a, body } = ctl;
+    const jump = keys.pressed('jump') && !combat.plunging, previousJump = a.jumpTick;
+    const drop = jump && keys.down('down') && body.onOneWay;
+    const apex = !a.grounded && Math.abs(ctl.vy) < 42;
+    ctl.feel.GRAVITY = combat.plunging ? 0 : gravity * (apex ? 0.65 : 1);
+    ctl.feel.WALL_SLIDE_MAX = combat.plunging ? 0 : 68;
+    if (combat.plunging) {
+      keys.consume('jump');
+      ctl.vy = 340;
+      effects.dash(a.x, a.y - 12);
     }
-    combat.attackBuffer = Math.max(0, combat.attackBuffer - dt);
-    const jump = pressed('jump'), previousJump = a.jumpTick;
-    ctl.update(dt, keys);
+    // Up/W is also bound to jump, so Down must win even if the axes cancel.
+    ctl.update(dt, drop ? { ...keys, axisY: () => 1 } : keys);
     if (a.grounded) combat.airDash = combat.airJump = true;
     // Let the platformer consume ground, coyote and buffered jumps first.
-    if (jump && !a.grounded && a.jumpTick === previousJump && combat.airJump) {
+    if (jump && !drop && !a.grounded && a.jumpTick === previousJump && combat.airJump) {
       combat.airJump = false;
       keys.consume('jump');
       ctl.vy = a.vy = -ctl.feel.JUMP_SPEED * 0.94;
@@ -150,6 +178,73 @@ export function createHeroSystem(world, app, run) {
       app.events.emit(EVENTS.HERO_JUMP, { x: a.x, y: a.y, air: true });
       effects.dust(a.x, a.y);
     }
+
+    const jumped = a.jumpTick !== previousJump;
+    if (jumped) canCut = true;
+    if (canCut && !keys.down('jump')) {
+      if (ctl.vy < -85) ctl.vy = a.vy = ctl.vy * 0.56;
+      canCut = false;
+    }
+    if (ctl.vy >= 0) canCut = false;
+    if (ctl.wallSliding && !a.grounded) {
+      slideTimer -= dt;
+      if (slideTimer <= 0) {
+        slideTimer = 0.13;
+        const x = a.x + dir * body.w / 2;
+        effects.sparks(x, a.y - 4);
+        app.events.emit(EVENTS.HERO_WALL_SLIDE, { x, y: a.y, dir });
+      }
+    } else slideTimer = 0;
+    if (combat.plunging && a.grounded) {
+      combat.plunging = false;
+      combat.shockwave = 0.16;
+      combat.impactX = a.x;
+      combat.impactY = a.y;
+      combat.attackSwingId++;
+      combat.aerial = false;
+      combat.damage = Math.round(36 * run.damageMult);
+      combat.attackCooldown = 0.32;
+      for (let dx = -24; dx <= 24; dx += 8) effects.sparks(a.x + dx, a.y);
+      app.events.emit(EVENTS.HERO_PLUNGE, { x: a.x, y: a.y });
+    }
+    return { jumped, drop };
+  }
+
+  /** @param {number} dt @param {any} input @param {{demo?: boolean}} [opts] */
+  function update(dt, input, opts = {}) {
+    const demo = !!opts.demo;
+    barrier.collidable = !run.gateOpen;
+    moverWorld.update(dt);
+    if (demo) pilot.update(dt);
+    const keys = demo ? pilot.input : devices.keyboard ?? input;
+    if (!demo) devices.keyboard?.update();
+    const pressed = (name) => keys.pressed(name);
+    const held = (name) => keys.down(name);
+    const a = ctl.anim, body = ctl.body;
+    ctl.feel.RUN_MAX = 154 * run.speedMult * (world.isInWater?.(body) ? 0.84 : 1);
+    combat.shockwave = Math.max(0, combat.shockwave - dt);
+    if (pressed('dash') && run.stamina < 22) run.staminaWarnTimer = 0.45;
+    const dir = Math.sign(keys.axisX());
+    const dash = !combat.plunging && pressed('dash') && combat.dashCooldown <= dt && run.stamina >= 22
+      && (a.grounded || combat.airDash);
+    if (dir && !combat.dashTimer && (!combat.attackTimer || dash)) combat.facing = dir;
+    if (pressed('attack') || (!demo && input.pointer?.pressed && input.pointer.type !== 'touch')) combat.attackBuffer = 0.12;
+    if (combat.plunging) combat.attackBuffer = 0;
+    if (combat.attackBuffer && combat.attackCooldown <= dt && !combat.dashTimer && !dash) {
+      if (!a.grounded && held('down')) {
+        combat.plunging = true;
+        combat.attackBuffer = 0;
+        canCut = false;
+      } else {
+        startSwing(combat, ctl, run, app, rng);
+        if ((!world.lever.pulled && Math.abs(world.lever.x - a.x) < 28) ||
+            world.chests.some(ch => !ch.opened && Math.abs(ch.x - a.x) < 26)) {
+          world.tryInteract(a.x, a.y);
+        }
+      }
+    }
+    combat.attackBuffer = Math.max(0, combat.attackBuffer - dt);
+    const { jumped, drop } = updateMovement(dt, keys, dir);
 
     // Timers & resource regen
     run.comboTimer = Math.max(0, run.comboTimer - dt);
@@ -167,7 +262,6 @@ export function createHeroSystem(world, app, run) {
     combat.spellCooldown = Math.max(0, combat.spellCooldown - dt);
     if (combat.comboResetTimer <= 0) combat.comboStep = 0;
 
-    run.stamina = Math.min(run.maxStamina, run.stamina + 28 * dt);
     run.mana = Math.min(run.maxMana, run.mana + 6 * run.manaRegenMult * dt);
     run.displayHp += (run.hp - run.displayHp) * Math.min(1, dt * 6);
 
@@ -186,6 +280,15 @@ export function createHeroSystem(world, app, run) {
       combat.invulnTimer = Math.max(combat.invulnTimer, 0.22);
       app.events.emit(EVENTS.HERO_DASH, { x: ctl.anim.x, y: ctl.anim.y - 12, facing: combat.facing });
     }
+    if (jumped && combat.dashTimer > 0) {
+      combat.dashTimer = 0;
+      combat.dashJumpBoost = 290 - ctl.feel.RUN_MAX;
+      ctl.vx = a.vx = combat.facing * (ctl.feel.RUN_MAX + combat.dashJumpBoost);
+    } else {
+      // PixelCore bleeds excess velocity through RUN_REDUCE while airborne.
+      combat.dashJumpBoost = a.grounded ? 0 : Math.min(combat.dashJumpBoost,
+        Math.max(0, Math.abs(ctl.vx) - ctl.feel.RUN_MAX));
+    }
     if (combat.dashTimer > 0) {
       if (combat.dashCopies < 4 && combat.dashTimer <= 0.16 - combat.dashCopies*0.04) {
         combat.afterimages.capture(rig.R.fig.G.list, rig.x, rig.y);
@@ -196,12 +299,9 @@ export function createHeroSystem(world, app, run) {
       effects.dash(a.x, a.y - 12);
     }
 
-    const gate = world.portcullis;
     const before = body.x;
     if (run.bossActive && !run.bossDefeated) {
       body.x = Math.max(BOSS_ARENA.minX, Math.min(body.x, BOSS_ARENA.maxX - body.w));
-    } else if (!run.gateOpen && body.x + body.w > gate.x && body.x < gate.x + gate.w && a.y > gate.y) {
-      body.x = a.x <= gate.x + gate.w/2 ? gate.x - body.w : gate.x + gate.w;
     }
     if (body.x !== before) ctl.vx = a.vx = 0;
     a.x = body.x + body.w/2;
@@ -209,9 +309,13 @@ export function createHeroSystem(world, app, run) {
     // Guard & Parry
     const guard = pressed('guard') || (!demo && devices.tap);
     devices.tap = false;
-    combat.guarding = guard || held('guard') || (!demo && devices.right);
+    const guarding = guard || held('guard') || (!demo && devices.right);
+    const canGuard = run.stamina >= 12;
+    if (guarding && !canGuard) run.staminaWarnTimer = 0.45;
+    combat.guarding = guarding && canGuard;
     if (guard) combat.parryTimer = run.parryWindow;
     if (!combat.guarding) combat.parryTimer = 0;
+    run.stamina = Math.min(run.maxStamina, run.stamina + 28 * dt);
 
     // Spell (Frostbolt / Sunfire)
     if (pressed('spell') && combat.spellCooldown <= 0 && run.mana >= 18) {
@@ -245,7 +349,7 @@ export function createHeroSystem(world, app, run) {
     }
 
     if (demo) pilot.interact(a.x, a.y);
-    else if (pressed('interact') || pressed('down')) world.tryInteract(a.x, a.y);
+    else if (pressed('interact') || (pressed('down') && !drop && !combat.plunging)) world.tryInteract(a.x, a.y);
 
     // Lava hazard check
     if (!combat.lavaTimer && world.isInLava(body)) {
@@ -263,7 +367,13 @@ export function createHeroSystem(world, app, run) {
       if (p.life <= 0) combat.projectiles.splice(i, 1);
     }
     effects.update(dt, combat.projectiles);
-    if (body.y > world.grid.pxH + 36) ctl.place(world.spawnX, world.spawnY);
+    if (body.y > world.grid.pxH + 36) {
+      combat.plunging = canCut = false;
+      combat.dashTimer = combat.dashJumpBoost = 0;
+      ctl.place(run.checkpointX ?? world.spawnX, run.checkpointY ?? world.spawnY);
+    }
+    lookAheadX += (combat.facing * 24 - lookAheadX) * (1 - Math.exp(-8 * dt));
+    syncTelemetry();
 
     const foot = Math.floor(rig.states.phase * 2);
     rig.update(dt, a);
@@ -289,6 +399,7 @@ export function createHeroSystem(world, app, run) {
       combat.ringY = ctl.anim.y - 14;
       combat.parryTimer = 0;
       combat.invulnTimer = 0.2;
+      run.parryFlash = 1;
       run.parries += 1;
       run.mana = Math.min(run.maxMana, run.mana + 20);
       extendCombo();
@@ -300,6 +411,7 @@ export function createHeroSystem(world, app, run) {
       run.stamina -= 12;
       combat.invulnTimer = 0.22;
       const chip = Math.round(amount * 0.25);
+      if (chip) run.hurtVignette = 1;
       run.damageTaken += chip;
       run.hp = Math.max(0, run.hp - chip);
       addFloatingText(run, ctl.anim.x, ctl.anim.y - 24, `BLOCK -${chip}`, 0x9cd2ff);
@@ -308,6 +420,8 @@ export function createHeroSystem(world, app, run) {
       return 'block';
     }
     run.hp = Math.max(0, run.hp - amount);
+    run.hurtVignette = 1;
+    combat.plunging = false;
     run.damageTaken += amount;
     combat.invulnTimer = 0.65;
     combat.hurtFlash = 0.22;
@@ -345,6 +459,7 @@ export function createHeroSystem(world, app, run) {
   }
 
   return {
+    get lookAheadX() { return lookAheadX; },
     get comboBanner() { return run.comboBanner; },
     ctl,
     rig,
