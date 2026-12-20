@@ -41,3 +41,10 @@ export function rig(r, x, y, facing = 1, flash = 0) {
   }
   return { oval, line, poly, light, glint };
 }
+
+export function stunStars(p, x, y, radius, time) {
+  for (let i = 0; i < 3; i++) {
+    const angle = time * 7 + i * Math.PI * 2 / 3;
+    p.glint(x + radius * Math.cos(angle), y + 3 * Math.sin(angle), 2.5 + Math.sin(angle));
+  }
+}

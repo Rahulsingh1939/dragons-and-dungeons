@@ -1,4 +1,4 @@
-import { BOSS_ARENA as arena, EVENTS } from '../state.js';
+import { BOSS_ARENA as arena, EVENTS, addFloatingText } from '../state.js';
 import { clamp } from './bestiary.js';
 import { overlaps } from './projectiles.js';
 
@@ -26,6 +26,7 @@ export function spawnDragon(hp) {
     h: 40,
     hp,
     maxHp: hp,
+    poise: 0,
     phase: 1,
     active: false,
     dead: false,
@@ -44,7 +45,9 @@ export function spawnDragon(hp) {
 export function skull(b) {
   const dive = b.state === 'dive';
   const u = 30 + b.charge * 3 + (dive ? 5 : 0);
-  const droop = b.state === 'dying' ? 30 * Math.min(1, (b.timer / 1.15) ** 2) : 0;
+  let droop = 0;
+  if (b.state === 'dying') droop = 30 * Math.min(1, (b.timer / 1.15) ** 2);
+  if (b.state === 'staggered') droop = 30 * Math.min(1, b.timer / 0.25);
   const v = droop - 21 + Math.sin(b.wingPhase * 0.6) * 2 + b.charge * 9 + (dive ? 14 : 0);
   return { u, v, x: b.x + u * b.facing, y: b.y + v };
 }
@@ -57,7 +60,7 @@ export function hurtboxes(b) {
       x: Math.min(head.x, b.x + 9 * b.facing) - 9,
       y: head.y - 6,
       w: Math.abs(head.u - 9) + 18,
-      h: 12 - head.v,
+      h: 12 - Math.min(0, head.v),
     },
   ];
 }
@@ -73,6 +76,10 @@ export function createFight(b, app, run, fx) {
     b.fromX = b.x;
     b.fromY = b.y;
   }
+  function banner(text) {
+    run.bossPhaseBanner = text;
+    run.bossPhaseBannerTimer = 2;
+  }
   function roar() {
     enter('roar', 0.95);
     emit(EVENTS.BOSS_ROAR);
@@ -87,6 +94,8 @@ export function createFight(b, app, run, fx) {
   function checkHealth(hx) {
     run.bossHp = b.hp;
     if (b.hp <= 0) {
+      run.bossStaggered = false;
+      run.bossStaggerTimer = b.poise = 0;
       enter('dying', 1.6);
       emit(EVENTS.BOSS_ROAR);
       b.explosions = 0;
@@ -98,7 +107,13 @@ export function createFight(b, app, run, fx) {
     if (phase <= b.phase) return;
     run.bossPhase = b.phase = phase;
     b.cycle = 0;
+    banner(phase === 2 ? 'PHASE II · MOLTEN WRATH' : 'PHASE III · CINDER FURY');
     emit(EVENTS.BOSS_PHASE);
+    if (run.bossStaggered || b.poise >= 100) b.pendingRoar = true;
+    else phaseRoar(hx);
+  }
+  function phaseRoar(hx) {
+    b.pendingRoar = false;
     roar();
     rain(hx, 'spike');
   }
@@ -129,10 +144,19 @@ export function createFight(b, app, run, fx) {
   function tick(dt, hero, box) {
     const hx = box.x + box.w / 2;
     b.timer += dt;
-    b.wingPhase += dt * (!b.active ? 1.7 : b.phase === 3 ? 10 : 5.5);
+    if (b.active && b.hp > 0 && b.poise >= 100 && !run.bossStaggered) {
+      enter('staggered', 2);
+      b.poise = b.charge = 0;
+      run.bossStaggered = true;
+      run.bossStaggerTimer = b.duration;
+      emit(EVENTS.BOSS_STAGGER);
+      addFloatingText(run, b.x, b.y - 42, 'STAGGERED!', 0xffdf7a, true);
+    }
+    b.wingPhase += dt * (run.bossStaggered ? 1 : !b.active ? 1.7 : b.phase === 3 ? 10 : 5.5);
     if (!b.active) {
       if (hx < arena.triggerX) return;
       run.bossActive = b.active = true;
+      banner('IGNIS REX AWAKENS');
       emit(EVENTS.BOSS_WAKE);
       roar();
     }
@@ -144,7 +168,18 @@ export function createFight(b, app, run, fx) {
     const fury = b.phase === 3;
     b.charge = Math.max(0, b.charge - 5 * dt);
     switch (b.state) {
+      case 'staggered':
+        b.y = b.fromY + (ground - b.fromY) * Math.min(1, (b.timer / 0.25) ** 2);
+        run.bossStaggerTimer = Math.max(0, b.duration - b.timer);
+        if (t === 1) {
+          run.bossStaggered = false;
+          run.bossStaggerTimer = 0;
+          if (b.pendingRoar) phaseRoar(hx);
+          else approach(hx);
+        }
+        break;
       case 'roar':
+        hero.ctl.body.moveX(Math.sign(hx - b.x) * 45 * dt);
         b.charge = Math.sin(Math.PI * t);
         b.x = b.fromX + (bound(hx + Math.sign(b.fromX - hx) * 154) - b.fromX) * smooth;
         glide(145);
