@@ -21,6 +21,7 @@ import { VIEW_W, VIEW_H, WORLD_W, WORLD_H, EVENTS, biomeAt } from '../state.js';
 import { PALETTE_NAME, LIGHT_LAVA, LIGHT_MOON } from '../palette.js';
 
 import { stages } from './architecture.js';
+import { createDynamics, overlaps } from './dynamics.js';
 import { populate } from './props.js';
 
 setFrame(VIEW_W, VIEW_H);
@@ -29,7 +30,7 @@ setFrame(VIEW_W, VIEW_H);
  * Build the 8px collision grid for the 2400x270 dungeon across all 3 biomes.
  * Solid floors, jump-through ledges and paired slopes at each magma vent.
  */
-export function buildDungeonGrid() {
+export function buildDungeonGrid(movingLift = false) {
   const tw = Math.ceil(WORLD_W / 8); // 300 tiles
   const th = Math.ceil(WORLD_H / 8); // 34 tiles (272px)
   const kinds = new Uint8Array(tw * th);
@@ -69,7 +70,7 @@ export function buildDungeonGrid() {
     fill(x, 224, x + 8, 232, TILE.SLOPE_L);
     fill(x + 16, 224, x + 24, 232, TILE.SLOPE_R);
   }
-  ledge(1296, 184, 80);
+  if (!movingLift) ledge(1296, 184, 80);
   ledge(1488, 184, 96);
 
   ledge(1856, 184, 88);
@@ -156,7 +157,7 @@ export function createBiomeEnvs() {
  */
 export function createWorldSystem(app, run) {
   const seed = app.seed || 42;
-  const grid = buildDungeonGrid();
+  const grid = buildDungeonGrid(true);
   const map = createTilemap(grid, { inset: 16 });
   const { stack, envs } = createBiomeEnvs();
   const activeEnv = { ...envs[0], areas: [] };
@@ -182,7 +183,13 @@ export function createWorldSystem(app, run) {
     layers: stack,
   });
 
+  const dynamics = createDynamics(map, app.events, run);
   const state = {
+    movingPlatforms: dynamics.movingPlatforms,
+    stepRider: dynamics.stepRider,
+    breakables: dynamics.breakables,
+    hitBreakables: dynamics.hitBreakables,
+    checkpoints: dynamics.checkpoints,
     grid,
     map,
     stack,
@@ -190,14 +197,14 @@ export function createWorldSystem(app, run) {
     env: activeEnv,
     wind,
     life,
-    lights: [],
+    lights: dynamics.checkpoints.map(cp => cp.light),
     spawnX: 56,
     spawnY: 204,
     lavaZones: [
       { x: 960, y: 230, w: 120, h: 40 },
       { x: 1240, y: 230, w: 144, h: 40 },
     ],
-    waterZones: [{ x: 350, y: 218, w: 140, h: 12 }],
+    waterZones: [{ x: 350, y: 214, w: 140, h: 14 }],
     lever: { x: 752, y: 224, pulled: false },
     portcullis: { x: 824, y: 152, w: 14, h: 72, openAmount: 0 },
     altar: { x: 1535, y: 184, used: false },
@@ -208,9 +215,12 @@ export function createWorldSystem(app, run) {
     ],
   };
 
-  const props = populate(state, app.events);
+  const props = populate(state, app.events, dynamics);
   function reset() {
     props.reset();
+    dynamics.reset();
+    run.checkpointX = state.spawnX;
+    run.checkpointY = state.spawnY;
     state.lever.pulled = false;
     state.portcullis.openAmount = 0;
     state.altar.used = false;
@@ -224,6 +234,7 @@ export function createWorldSystem(app, run) {
       state.portcullis.openAmount = Math.min(1, state.portcullis.openAmount + dt * 1.6);
     }
     if (heroBox) {
+      dynamics.update(dt, heroBox);
       life.actor(heroBox, heroVx, heroVy);
       const b = biomeAt(heroBox.x + heroBox.w * 0.5);
       if (b.index !== run.biomeIndex) {
@@ -251,6 +262,7 @@ export function createWorldSystem(app, run) {
   }
 
   function tryInteract(heroX, heroY) {
+    if (dynamics.ignite(heroX, heroY)) return 'checkpoint';
     if (!state.lever.pulled && Math.abs(heroX - state.lever.x) < 28 && Math.abs(heroY - state.lever.y) < 34) {
       state.lever.pulled = true;
       run.gateOpen = true;
@@ -278,6 +290,8 @@ export function createWorldSystem(app, run) {
   }
 
   function getInteractPrompt(heroX, heroY) {
+    if (state.checkpoints.some(c => !c.lit && Math.hypot(c.x - heroX, c.y - heroY) <= 28))
+      return '[E] LIGHT CHECKPOINT';
     if (!state.lever.pulled && Math.abs(heroX - state.lever.x) < 30 && Math.abs(heroY - state.lever.y) < 36) {
       return '[E] PULL RUNIC LEVER';
     }
@@ -290,6 +304,10 @@ export function createWorldSystem(app, run) {
       return '[E] COMMUNE AT RELIC ALTAR';
     }
     return '';
+  }
+
+  function isInWater(box) {
+    return state.waterZones.some(zone => overlaps(box, zone));
   }
 
   function isInLava(box) {
@@ -320,5 +338,6 @@ export function createWorldSystem(app, run) {
     tryInteract,
     getInteractPrompt,
     isInLava,
+    isInWater,
   };
 }
