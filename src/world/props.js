@@ -1,7 +1,9 @@
 import { Z, createLamp, createHanger, createWaterSurface } from '../../engine/pixelcore.js';
+import { overlaps } from './dynamics.js';
 import { EVENTS } from '../state.js';
 import {
   RAMP_IRON as iron,
+  RAMP_OBSIDIAN as obsidian,
   RAMP_EMBER as fire,
   RAMP_GOLD as gold,
   RAMP_WOOD as wood,
@@ -193,7 +195,7 @@ function air(fx, t, cam, zones) {
   fx.style({ air: false, blend: 'alpha', lit: true, gain: 1, z: 0 });
 }
 
-export function populate(state, events) {
+export function populate(state, events, { debris = [], orbs = [] } = {}) {
   const { life, lights, waterZones, lavaZones } = state;
   let t = 0,
     wet = false;
@@ -202,8 +204,9 @@ export function populate(state, events) {
   const pool = life.add(
     createWaterSurface({
       ...zone,
-      depth: 8,
-      amp: 3,
+      depth: 12,
+      amp: 6,
+      gain: 1.25,
       swell: 0.6,
       colors: [water[4], water[2], water[3]],
       mirror: { depth: 14, alpha: 0.65, stretch: 2.5 },
@@ -277,6 +280,8 @@ export function populate(state, events) {
     reset() {
       t = 0;
       wet = false;
+      pool.h.fill(0);
+      pool.v.fill(0);
       seal.ignite(true);
       crystal.ignite(true);
       for (const c of state.chests) c.lid = 0;
@@ -287,11 +292,10 @@ export function populate(state, events) {
       if (state.altar.used && crystal.lit) crystal.douse(true);
       for (const c of state.chests) if (c.opened) c.lid = Math.min(1, c.lid + dt * 5);
       if (!box) return;
-      const touching =
-        box.x + box.w > zone.x && box.x < zone.x + zone.w && box.y + box.h >= zone.y && box.y < zone.y + zone.h;
-      if (touching && !wet) {
+      const touching = overlaps(box, zone);
+      if ((touching && !wet) || (wet && !touching && vy < 0)) {
         const x = Math.max(zone.x, Math.min(zone.x + zone.w - 1, box.x + box.w / 2));
-        pool.splash(x, Math.max(68, vy || 0));
+        pool.splash(x, touching ? Math.max(180, vy || 0) : Math.min(-180, vy));
         events.emit(EVENTS.WATER_SPLASH, { x, y: zone.y });
       }
       wet = touching;
@@ -299,14 +303,120 @@ export function populate(state, events) {
     draw(b) {
       for (const zone of lavaZones) magma(b, zone, t);
       for (const c of state.chests) chest(b, c, t);
+      for (const p of state.movingPlatforms ?? []) lift(b, p);
+      for (const c of state.checkpoints ?? []) beacon(b, c, t);
+      for (const item of state.breakables ?? []) if (!item.broken) vessel(b, item);
+      b.style(base);
+      for (const d of debris) {
+        const dx = 2 * Math.cos(d.angle), dy = 2 * Math.sin(d.angle);
+        b.line(d.x - dx, d.y - dy, d.x + dx, d.y + dy, 2, d.kind === 'urn' ? gold[3] : wood[4]);
+      }
+      b.style(spark);
+      for (const o of orbs) {
+        b.circle(o.x, o.y, 4, o.kind === 'hp' ? fire[2] : rune[3]);
+        b.circle(o.x - 1, o.y - 1, 2, fire[5]);
+      }
       gate(b, state);
       shrine(b, state.altar, t);
       b.style(base);
     },
     fx(r) {
+      for (const c of state.checkpoints ?? []) if (c.lit) r.addLight(c.light);
       const scroll = Math.floor(r.camera.x) - Math.floor(r.camera.x * arcade.parallax);
       for (const x of [143, 357]) shimmer(r.fx, pool, zone, x + scroll, t);
       air(r.fx, t, r.camera, lavaZones);
     },
   };
+}
+
+function lift(b, { x, y, w, forge }) {
+  const slab = forge ? stone : obsidian;
+  b.style(base);
+  for (const u of [x + 6, x + w - 7]) {
+    b.rect(u, 16, 1, y - 16, iron[3]);
+    for (let j = y - 6; j >= 15; j -= 7) {
+      b.rect(u - 1, j, 3, 5, iron[1]);
+      b.rect(u - 1, j, 1, 4, iron[4]);
+      b.rect(u, j + 4, 2, 1, gold[2]);
+    }
+  }
+  b.rect(x + 2, y + 2, w - 4, 9, slab[0]);
+  for (let i = 0; i < w; i += 14) {
+    const len = Math.min(14, w - i);
+    b.rect(x + i, y, len - 1, 3, slab[4]);
+    b.rect(x + i + 1, y + 3, len - 2, 5, slab[2]);
+    b.rect(x + i + 2, y + 3, len - 4, 1, slab[3]);
+  }
+  for (const u of [x + 6, x + w - 7]) {
+    b.rect(u - 3, y, 7, 10, iron[1]);
+    b.rect(u - 2, y, 5, 8, iron[3]);
+    b.circle(u, y + 4, 2, iron[0]);
+  }
+  b.style(glow);
+  b.rect(x, y, w, 1, gold[3]);
+  b.rect(x + 4, y + 9, w - 8, 2, fire[2]);
+  b.rect(x + 12, y + 11, w - 24, 1, fire[3]);
+  for (const u of [x + 6, x + w - 7]) {
+    b.rect(u - 1, y + 3, 3, 3, fire[4]);
+    for (let j = y - 10; j > 16; j -= 21) b.rect(u, j, 1, 3, fire[3]);
+  }
+}
+
+function vessel(b, { x, y, kind }) {
+  b.style(base);
+  if (kind === 'crate') {
+    b.rect(x, y, 18, 18, wood[0]);
+    for (let i = 2; i < 16; i += 4) b.rect(x + i, y + 2, 3, 14, wood[2]);
+    b.line(x + 2, y + 14, x + 14, y + 2, 3, wood[3]);
+    b.line(x + 2, y + 13, x + 13, y + 2, 1, wood[4]);
+    for (const i of [1, 14]) {
+      b.rect(x + i, y + 1, 3, 16, wood[3]);
+      b.rect(x + 1, y + i, 16, 3, wood[3]);
+      b.rect(x + 1, y + i, 16, 1, wood[4]);
+      for (const j of [2, 15]) b.rect(x + j, y + i + 1, 1, 1, iron[1]);
+    }
+    return;
+  }
+  for (const u of [x + 3, x + 15]) {
+    b.circle(u, y + 6, 3, gold[3]);
+    b.circle(u, y + 6, 2, gold[0]);
+  }
+  b.circle(x + 9, y + 10, 7, gold[1]);
+  b.circle(x + 8, y + 9, 5, gold[2]);
+  b.rect(x + 5, y + 1, 8, 5, gold[1]);
+  b.rect(x + 5, y + 7, 2, 6, gold[3]);
+  b.rect(x + 4, y + 16, 10, 2, gold[2]);
+  b.style(glow);
+  b.rect(x + 3, y, 12, 2, gold[3]);
+  b.rect(x + 2, y + 9, 14, 1, gold[4]);
+  b.circle(x + 9, y + 10, 2, fire[2]);
+}
+
+function beacon(b, { x, y, lit, flare }, t) {
+  b.style(base);
+  b.rect(x - 10, y - 4, 21, 4, iron[1]);
+  b.rect(x - 8, y - 5, 17, 2, gold[2]);
+  b.rect(x - 4, y - 17, 9, 12, iron[1]);
+  b.rect(x - 2, y - 16, 2, 11, iron[3]);
+  for (let i = 0; i < 8; i++) {
+    b.rect(x - 11 + i, y - 22 + i, 23 - i * 2, 1, iron[i % 3 ? 2 : 3]);
+  }
+  for (const s of [-1, 1]) {
+    b.line(x + s * 11, y - 26, x + s * 4, y - 13, 2, gold[2]);
+    b.line(x + s * 5, y - 16, x, y - 9, 1, gold[3]);
+  }
+  b.style(lit ? spark : base);
+  b.rect(x - 12, y - 23, 25, 2, gold[3]);
+  b.circle(x, y - 15, 3, lit ? fire[5] : iron[0]);
+  if (!lit) return;
+  for (let i = -6; i <= 6; i++) {
+    const h = Math.round((9 - Math.abs(i)) * (1.6 + flare) + 2 * Math.sin(t * 11 + i));
+    b.rect(x + i, y - 23 - h, 1, h, fire[3]);
+    b.rect(x + i, y - 23 - Math.ceil(h / 2), 1, Math.ceil(h / 2), fire[4]);
+  }
+  for (let i = 0; i < 9 + flare * 15; i++) {
+    const age = (i * 0.618 + t * 1.2) % 1;
+    b.rect(x + Math.round(9 * Math.sin(i * 4 + age * 3)), y - 26 - Math.round(age * 32),
+      1, 2, age > 0.7 ? fire[2] : fire[4]);
+  }
 }

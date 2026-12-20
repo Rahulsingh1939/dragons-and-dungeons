@@ -414,7 +414,7 @@ function masonry({ layers, surface: s, seed }) {
     occ: 255,
     light: { reflect: 0.5, gloss: 0.65, receive: 0.5 },
   });
-  bakeReflection(P, P, { line: 218, x: 350, y: 224, w: 140, h: 9, stretch: 5, onMat: true, seed });
+  bakeReflection(P, P, { line: 214, x: 350, y: 224, w: 140, h: 9, stretch: 5, onMat: true, seed });
   bakeOcclusion(P);
 }
 
