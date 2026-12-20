@@ -10,12 +10,27 @@ export function createAudioSystem(app, camera, run) {
     events: app.events, audio: app.audio, camera, loop: app.loop,
     table: feedback(app.audio, run, score),
     burst(name, x, y, e) {
+      if (name === 'shockwave') {
+        // Skim both sides of the floor, with slower embers lifting off the impact.
+        for (const angle of [-165, -15]) ps.burst(types.shockwave, x, y, 12, angle);
+        ps.burst(types.ember, x, y);
+        return;
+      }
+      if (name === 'splinters') ps.burst(types.dust, x, y);
       const dir = Math.sign(e.facing || e.dir || e.knockX || 0);
       const angle = name === 'ember' || name === 'frost' || name === 'sparks'
         ? -90 + dir * 65 : NaN;
       ps.burst(types[name], x, y, name === 'dust' && !e.fall ? 3 : undefined, angle);
     },
   });
+
+  // The scene calls this every tick. Let the engine's filter sweep finish.
+  let paused = false;
+  function setPaused(on) {
+    if (on === paused) return;
+    paused = on;
+    app.audio?.setLowpass?.(on ? 'pause' : 'off');
+  }
 
   let advanced = false;
   function update(dt) {
@@ -40,9 +55,10 @@ export function createAudioSystem(app, camera, run) {
 
   function reset() {
     advanced = false;
+    setPaused(false);
     ps.clear();
     score.reset();
   }
 
-  return { ps, feel, update, renderFx, reset };
+  return { ps, feel, update, renderFx, reset, setPaused };
 }

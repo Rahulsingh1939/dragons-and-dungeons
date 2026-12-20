@@ -90,6 +90,12 @@ test('Multi-biome autopilot · Crypts to Foundry in 600 ticks', () => {
   assert.ok(state.slain >= 1 && state.hp > 0);
 });
 
+test('Full demo reaches victory within 60 seconds', () => {
+  const { state } = boot('scene=play&demo=1', 3600);
+  assert.ok(state.victory && !state.defeat && state.hp > 0);
+  assert.equal(state.bossHp, 0);
+});
+
 test('Sanctum demo · 190 ticks', () => {
   const { state } = boot('scene=play&boss=1&demo=1', 190);
   assert.equal(state.mode, 'play');
@@ -200,11 +206,14 @@ function game(classId) {
   camera.snap(hero.ctl.body);
   const input = createVirtualInput(['left', 'right', 'up', 'down', 'jump', 'attack', 'dash', 'guard', 'spell', 'heal', 'interact']);
   input.held = input.down;
-  function tick(action) {
+  function tick(...actions) {
     input.releaseAll();
-    if (action) input.hold(action);
+    for (const action of actions) if (action) input.hold(action);
     input.update();
     hero.update(STEP, input);
+    world.stepRider?.(STEP, hero.ctl.body, hero.ctl.anim);
+    const attack = hero.getAttackHitbox();
+    if (attack) world.hitBreakables?.(attack, run);
     enemies.update(STEP, hero);
     world.update(STEP, camera, hero.ctl.body, hero.ctl.anim.vx, hero.ctl.anim.vy);
     audio.update(STEP);
@@ -354,6 +363,15 @@ test('Ignis Rex · phases 1 → 2 → 3 → victory', () => {
   hero.ctl.body.x = 1820;
   tick();
   assert.ok(run.bossActive);
+  const boss = enemies.getBoss();
+  if ('poise' in boss) {
+    for (let i = 0; i < 2; i++) {
+      hero.combat.projectiles.push({ x: boss.x, y: boss.y, vx: 0, vy: 0, damage: 1,
+        life: 1, friendly: true, kind: 'fire', target: boss });
+      tick();
+    }
+    assert.ok(run.bossStaggered && run.bossStaggerTimer > 0);
+  }
   const phases = new Set([run.bossPhase]);
   // Place friendly bolts at the moving target. Collision, HP thresholds
   // and the terminal state belong to the actual enemy update.
@@ -369,6 +387,181 @@ test('Ignis Rex · phases 1 → 2 → 3 → victory', () => {
   assert.equal(run.gold, 500);
   assert.equal(run.bossDefeated, true);
   assert.equal(run.victory, true);
+});
+
+test('Loop 3 · Foley, particles, impact and pause filter', () => {
+  const { app, audio, sounds, run } = fixture();
+  const filters = [];
+  app.audio.setLowpass = mode => filters.push(mode);
+  for (const on of [true, true, false, false]) audio.setPaused(on);
+  run.muted = true;
+  audio.setPaused(true);
+  audio.reset();
+  assert.deepEqual(filters, ['pause', 'off', 'pause', 'off']);
+  run.muted = false;
+  for (const [event, trauma = 0, hitstop = 0] of [
+    [EVENTS.HERO_POGO], [EVENTS.HERO_PLUNGE, .28, 3], [EVENTS.HERO_WALL_SLIDE],
+    [EVENTS.GUARD_BREAK, .24, 4], [EVENTS.BOSS_STAGGER, .35, 5],
+    [EVENTS.CHECKPOINT_LIT], [EVENTS.CRATE_BREAK], [EVENTS.PICKUP_GOLD], [EVENTS.PICKUP_ORB],
+  ]) {
+    audio.ps.clear();
+    app.events.emit(event, { x: 120, y: 180 });
+    assert.equal(sounds.at(-1), event);
+    assert.ok(audio.ps.count > 0, event);
+    const impact = audio.feel.tick();
+    assert.deepEqual([impact.trauma, impact.hitstop], [trauma, hitstop], event);
+    if (event === EVENTS.HERO_POGO) assert.ok(impact.kickY < 0);
+  }
+  const silent = createAudioSystem({ events: createEvents() }, null, run);
+  silent.setPaused(true);
+  silent.setPaused(false);
+});
+
+test('Variable jump height, aerial steering and landing', () => {
+  function jump(hold) {
+    const { hero, tick } = game();
+    const a = hero.ctl.anim;
+    for (let i = 0; i < 10; i++) tick();
+    assert.ok(a.grounded);
+    const { x, y } = a;
+    let height = 0;
+    for (let i = 0; i < 100; i++) {
+      tick(i < hold && 'jump', i < 12 && 'right');
+      height = Math.max(height, y - a.y);
+      if (a.grounded) break;
+    }
+    assert.ok(height > 0 && a.x > x);
+    assert.ok(a.grounded && a.y === y);
+    return height;
+  }
+  const tap = jump(1);
+  assert.ok(jump(30) > tap);
+
+  const { hero, sounds, tick } = game();
+  if ('plunging' in hero.combat) {
+    for (let i = 0; i < 10; i++) tick();
+    for (let i = 0; i < 8; i++) tick('jump');
+    tick('down', 'attack');
+    assert.ok(hero.combat.plunging);
+    for (let i = 0; i < 30 && hero.combat.plunging; i++) tick();
+    assert.ok(hero.ctl.anim.grounded && sounds.includes(EVENTS.HERO_PLUNGE));
+
+    const duel = game();
+    const foe = duel.enemies.enemies.find(e => e.kind === 'skeleton');
+    duel.hero.ctl.body.x = foe.x - 24;
+    duel.tick();
+    duel.tick('jump');
+    duel.tick('attack');
+    assert.ok(duel.hero.ctl.anim.vy < 0 && duel.sounds.includes(EVENTS.HERO_POGO));
+  }
+});
+
+test('Breakables and checkpoint rewards', () => {
+  const { app, world, run, hero, tick, sounds } = game();
+  assert.ok(world.chests.length && world.chests.every(c => !c.opened && c.gold > 0));
+  assert.equal(run.checkpointsLit, 0);
+  if (world.hitBreakables) {
+    const prop = world.breakables.find(p => p.kind === 'crate' && Number.isFinite(p.reward));
+    let breaks = 0;
+    app.events.on(EVENTS.CRATE_BREAK, () => breaks++);
+    const box = { x: prop.x, y: prop.y, w: prop.w, h: prop.h };
+    world.hitBreakables(box, run);
+    world.hitBreakables(box, run);
+    assert.equal(breaks, 1);
+    assert.ok(prop.broken);
+    assert.equal(run.gold, prop.reward);
+  }
+  if (world.checkpoints) {
+    const cp = world.checkpoints[0];
+    run.hp -= 40;
+    run.flasks--;
+    hero.ctl.body.x = cp.x - hero.ctl.body.w / 2;
+    hero.ctl.body.y = cp.y - hero.ctl.body.h;
+    tick();
+    world.tryInteract(cp.x, cp.y);
+    tick();
+    assert.equal(run.checkpointsLit, 1);
+    assert.ok(cp.lit && sounds.includes(EVENTS.CHECKPOINT_LIT));
+    assert.equal(run.checkpointX, cp.x);
+    assert.equal(run.hp, run.maxHp - 15);
+    assert.equal(run.flasks, run.maxFlasks);
+  }
+});
+
+test('Moving platform rider safety over lava', () => {
+  const { hero, world, enemies, tick } = game();
+  // Isolate platform motion from the nearby gargoyle’s knockback.
+  enemies.enemies.length = 0;
+  const b = hero.ctl.body;
+  const lift = world.stepRider ? world.movingPlatforms[0] : null;
+  // Before lifts ship, stand on the central stone bridge.
+  b.x = Math.round(lift ? lift.x + (lift.w - b.w) / 2 : 1010);
+  b.y = Math.round(lift?.y ?? 224) - b.h;
+  const { x, y } = b;
+  let moved = false;
+  for (let i = 0; i < 60; i++) {
+    tick();
+    assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y));
+    assert.ok(!world.isInLava(b) && b.y + b.h <= 230);
+    if (lift) {
+      assert.equal(b.y + b.h, lift.y);
+      assert.ok(b.x >= lift.x && b.x + b.w <= lift.x + lift.w);
+    }
+    moved ||= b.x !== x || b.y !== y;
+  }
+  if (lift) assert.ok(moved);
+  else assert.ok(hero.ctl.anim.grounded);
+});
+
+test('Enemy knockback, loot physics and magnetic collection', () => {
+  const { hero, enemies, run, tick } = game();
+  const target = enemies.enemies.find(e => e.kind === 'skeleton');
+  function strike(damage) {
+    hero.combat.projectiles.push({ x: target.x, y: target.y - 10, vx: 60, vy: 0,
+      damage, life: 1, friendly: true, kind: 'fire' });
+    tick();
+  }
+  if (enemies.drops) target.state = 'guard';
+  strike(1);
+  if (enemies.drops) assert.equal(target.state, 'stunned');
+  assert.ok(target.vx > 0 && target.hp > 0);
+  strike(100);
+  assert.equal(run.slain, 1);
+  assert.ok(!enemies.enemies.includes(target));
+  assert.equal(run.gold, target.gold);
+  if (enemies.drops) {
+    const coins = enemies.drops.filter(d => d.kind === 'coin').length;
+    assert.ok(coins > 0);
+    run.hp -= 20;
+    const drop = enemies.drops[0];
+    const { x, y } = drop;
+    for (let i = 0; i < 12; i++) {
+      tick();
+      for (const d of enemies.drops) assert.ok([d.x, d.y, d.vx, d.vy].every(Number.isFinite));
+    }
+    assert.ok(drop.x !== x || drop.y !== y);
+    hero.ctl.body.x = target.x - 10;
+    for (let i = 0; i < 180 && enemies.drops.length; i++) tick();
+    assert.equal(enemies.drops.length, 0);
+    assert.equal(run.gold, target.gold + coins);
+    assert.ok(run.hp > run.maxHp - 20);
+  }
+});
+
+test('Three-class run integrity · 120 ticks each', () => {
+  for (const id of ['vanguard', 'pyromancer', 'shadowblade']) {
+    const { hero, run, tick } = game(id);
+    assert.deepEqual([run.peakCombo, run.checkpointsLit, run.dashCooldownFrac,
+      run.spellCooldownFrac, run.bossStaggered], [0, 0, 0, 0, false], id);
+    for (let i = 0; i < 120; i++) {
+      tick(i === 10 ? 'spell' : i === 60 ? 'dash' : undefined);
+      const { x, y, vx, vy } = hero.ctl.anim;
+      assert.ok([x, y, vx, vy, run.hp, run.stamina, run.mana, run.peakCombo,
+        run.checkpointsLit].every(Number.isFinite), id);
+      for (const frac of [run.dashCooldownFrac, run.spellCooldownFrac]) assert.ok(frac >= 0 && frac <= 1, id);
+      assert.ok(run.hp > 0 && !run.defeat && !run.bossStaggered, id);
+    }
+  }
 });
 
 console.table(results);

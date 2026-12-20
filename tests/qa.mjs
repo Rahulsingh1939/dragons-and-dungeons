@@ -1,5 +1,5 @@
 import { countsLine, openPx, pageCounts } from '../scripts/pixelcore/lib/px.mjs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -64,10 +64,20 @@ async function renderMix() {
     [7, { bossPhase: 3 }, EVENTS.BOSS_SLAM],
     [6, { victory: true }, EVENTS.BOSS_DEFEAT],
   ];
+  const extras = new Map([
+    [2, EVENTS.HERO_POGO], [4, EVENTS.HERO_WALL_SLIDE], [6, EVENTS.CRATE_BREAK],
+    [7, EVENTS.PICKUP_GOLD], [8, EVENTS.PICKUP_ORB], [10, EVENTS.CHECKPOINT_LIT],
+    [26, EVENTS.HERO_PLUNGE], [29, EVENTS.GUARD_BREAK], [45, EVENTS.BOSS_STAGGER],
+  ]);
   for (const [seconds, state, cue] of sections) {
     Object.assign(run, state);
     events.emit(cue, { x: 0, y: 0, combo: 3 });
-    for (let i = 0; i < seconds * 60; i++, tick++) system.update(STEP);
+    for (let i = 0; i < seconds * 60; i++, tick++) {
+      const extra = extras.get(tick * STEP);
+      if (extra) events.emit(extra, { x: 0, y: 0 });
+      if (tick === 900 || tick === 1020) system.setPaused(tick === 900);
+      system.update(STEP);
+    }
   }
   const buffer = await renderAudioTrace(audio.traceEvents(), { seconds: tick * STEP });
   for (let c = 0; c < buffer.numberOfChannels; c++) {
@@ -85,7 +95,7 @@ async function checkAudio() {
     const { peakDb, rmsDb } = row.levels;
     row.errors = pageCounts(page);
     row.output = `Peak ${peakDb} dBFS, RMS ${rmsDb} dBFS, ${countsLine(row.errors)}`;
-    assert.ok(Number.isFinite(rmsDb) && Number.isFinite(peakDb) && peakDb <= 0, row.output);
+    assert.ok(Number.isFinite(rmsDb) && Number.isFinite(peakDb) && peakDb <= -.8, row.output);
     assert.ok(Object.values(row.errors).every(n => n === 0), row.output);
     row.pass = true;
   } catch (error) {
@@ -93,6 +103,19 @@ async function checkAudio() {
     console.error(row.name, error);
   } finally {
     await page.close();
+  }
+}
+
+function checkBuild() {
+  const file = 'dist/dragons-and-dungeons.html';
+  const row = { name: 'build', files: [file], pass: false };
+  results.push(row);
+  try {
+    row.output = execFileSync('npm', ['run', 'build'], { encoding: 'utf8' }).trim();
+    assert.match(row.output, /build-single: OK/);
+    row.pass = true;
+  } catch (error) {
+    row.error = error.message;
   }
 }
 
@@ -104,6 +127,7 @@ try {
   ]);
   port = String(line).match(/localhost:(\d+)/)?.[1];
   assert.ok(port, String(line));
+  checkBuild();
   await checkAudio();
   for (const [name, query, ticks, views = ['final']] of [
     ['title', '', 60],
@@ -116,6 +140,10 @@ try {
     await check(name, 'shot', ['index.html' + query, '--strict', '--scale', '2', '--hud',
       '--step', String(ticks), '--view', views.join(','), '--out', files[0]], files);
   }
+  if (process.argv.includes('--build')) {
+    await check('standalone', 'shot', ['dist/dragons-and-dungeons.html?scene=play', '--strict',
+      '--scale', '2', '--hud', '--step', '60', '--out', dir + '/standalone.png'], [dir + '/standalone.png']);
+  }
   await check('parallax', 'rigid', ['index.html?scene=play', '--nofx']);
 } catch (error) {
   results.push({ name: 'runner', pass: false, error: error.message });
@@ -125,7 +153,7 @@ try {
   await closed;
   const pass = results.every(row => row.pass);
   const summary = results.map(row => row.name.padEnd(12) + (row.pass ? 'PASS' : 'FAIL') +
-    '  ' + (row.error || row.output.split('\n').find(s => /console errors|rigid: PASS/.test(s)))).join('\n');
+    '  ' + (row.error || row.output.split('\n').find(s => /console errors|rigid: PASS|build-single: OK/.test(s)))).join('\n');
   await writeFile(dir + '/report.json', JSON.stringify({ pass, summary, results }, null, 2) + '\n');
   console.log(summary, '\n' + dir + '/report.json');
   if (!pass) process.exitCode = 1;
