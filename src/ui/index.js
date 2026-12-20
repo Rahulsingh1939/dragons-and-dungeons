@@ -1,10 +1,10 @@
 // @ts-check
 import { createStore } from '../../engine/pixelcore.js';
 import { RELICS, EVENTS } from '../state.js';
-import { createHud } from './hud.js';
+import { createFeedback, createHud } from './hud.js';
 import { createTitle } from './title.js';
 import { cardAt, moveSelection } from './art.js';
-import { altar, pause, results } from './overlays.js';
+import { buttonAt, altar, pause, results } from './overlays.js';
 import { browserControls, normalizeInput } from './touch.js';
 
 /** @param {any} app @param {any} store */
@@ -14,8 +14,10 @@ export function createUiSystem(app, store) {
     store = createStore({ key: 'emberkeep.save', defaults: { wins: 0, bestTime: null, bestGold: 0 } });
   }
   store.load();
-  const title = createTitle(app.param?.('class', 'vanguard'), store, app.opts?.canvas);
+  const sound = { muted: app.audio?.enabled ? app.audio.muted : false };
+  const title = createTitle(app.param?.('class', 'vanguard'), store, app.opts?.canvas, sound);
   const drawVitals = createHud(app);
+  const feedback = createFeedback(app);
   normalizeInput(app);
   const controls = browserControls(app);
   let selected = 0;
@@ -32,15 +34,28 @@ export function createUiSystem(app, store) {
     store.save();
   }
 
+  function updateMute(input, clicked = false) {
+    if (controls.takeMute() || clicked || (input.has?.('mute') !== false && input.pressed('mute'))) {
+      sound.muted = !sound.muted;
+      app.audio?.setMuted?.(sound.muted);
+    }
+  }
+
+  function updateTitleInput(input, onStart) {
+    updateMute(input);
+    title.updateTitleInput(input, onStart);
+  }
+
   function updateOverlayInput(input, run, onRestart, onTitle) {
-    if (app.audio?.enabled) run.muted = app.audio.muted;
+    feedback.update(run, input);
     const p = input.pointer;
-    const footer = p?.pressed && p.y >= 207 && p.y < 235 && p.x >= 55 && p.x < 425;
-    const mute = controls.takeMute() || (input.has?.('mute') && input.pressed('mute'));
+    const action = p?.pressed && (run.paused || run.victory || run.defeat) ? buttonAt(run, p) : undefined;
+    updateMute(input, action === 'mute');
+    run.muted = sound.muted;
     if (run.victory || run.defeat) {
       record(run);
-      if (input.pressed('pause') || (footer && p.x >= 240)) onTitle();
-      else if (input.pressed('confirm') || input.pressed('restart') || input.pressed('jump') || footer) onRestart();
+      if (input.pressed('pause') || action === 'title') onTitle();
+      else if (input.pressed('confirm') || input.pressed('restart') || input.pressed('jump') || action === 'restart') onRestart();
       return true;
     }
     if (run.altarMenuOpen) {
@@ -60,27 +75,24 @@ export function createUiSystem(app, store) {
       run.paused = !run.paused;
       return true;
     }
-    if (mute || (run.paused && footer && p.x >= 301)) {
-      run.muted = !run.muted;
-      app.audio?.setMuted?.(run.muted);
-    }
     if (run.paused) {
-      if (input.pressed('confirm') || (footer && p.x < 180)) run.paused = false;
-      else if (input.pressed('restart') || (footer && p.x < 301)) onRestart();
+      if (input.pressed('confirm') || action === 'resume') run.paused = false;
+      else if (input.pressed('restart') || action === 'restart') onRestart();
       return true;
     }
     return false;
   }
 
   function drawHud(ui, run, cam) {
+    run = feedback.view(run);
     controls.show(!(run.victory || run.defeat || run.paused || run.altarMenuOpen));
     drawVitals(ui, run, cam);
     if (run.victory || run.defeat) {
       record(run);
-      results(ui, run, store.data);
+      results(ui, run, store.data, app.input?.pointer);
     } else if (run.altarMenuOpen) altar(ui, selected);
-    else if (run.paused) pause(ui, run);
+    else if (run.paused) pause(ui, run, app.input?.pointer);
   }
 
-  return { store, ...title, updateOverlayInput, drawHud };
+  return { store, ...title, updateTitleInput, updateOverlayInput, drawHud };
 }

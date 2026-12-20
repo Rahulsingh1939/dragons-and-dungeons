@@ -69,8 +69,9 @@ function logo(ui) {
   });
 }
 
-export function createTitle(initial, store, canvas) {
+export function createTitle(initial, store, canvas, sound) {
   let index = Math.max(0, blessings.findIndex(c => c.id === initial));
+  const hover = blessings.map(() => 0);
   let held = -1, lastCard = -1, ticksLeft = 0;
   // Two fast mouse presses can land within a single pointer sample.
   let doubleClick = false, active = false;
@@ -84,6 +85,10 @@ export function createTitle(initial, store, canvas) {
     index = moveSelection(input, index);
     if (previous !== index || --ticksLeft <= 0) lastCard = -1;
     const hit = cardAt(p, titleLayout);
+    hover.forEach((value, i) => {
+      const over = p?.inside !== false && p?.type !== 'touch' && hit === i;
+      hover[i] = Math.max(0, Math.min(1, value + (over ? 0.18 : -0.12)));
+    });
     let descend = doubleClick && hit >= 0;
     doubleClick = false;
     if (descend) index = hit;
@@ -99,6 +104,7 @@ export function createTitle(initial, store, canvas) {
     if (input.pressed('confirm') || (input.pressed('jump') && !input.pressed('up')) ||
         input.pressed('attack') || descend) {
       active = false;
+      hover.fill(0);
       held = lastCard = -1;
       onStart(getSelectedClass());
     }
@@ -107,9 +113,17 @@ export function createTitle(initial, store, canvas) {
   function drawTitle(ui, t) {
     sky(ui, t);
     logo(ui);
+    if (sound) label(ui, sound.muted ? '[M] UNMUTE' : '[M] MUTE', 470, 9, silver, tiny, 'right');
     label(ui, '<  A    CHOOSE YOUR BLESSING    D  >', 240, 78, ivory, body);
     blessings.forEach((cls, i) => {
       const { x, y } = card(ui, i, cls.name, classes[i], i === index, held === i, titleLayout);
+      if (hover[i]) {
+        ui.rect(x - 54, y + 2, 108, titleLayout.height - 4, gold, 0.12 * hover[i]);
+        for (const edge of [y, y + titleLayout.height - 1]) {
+          ui.rect(x - 54, edge, 108, 1, gold, hover[i]);
+        }
+        for (const side of [-56, 55]) ui.rect(x + side, y + 2, 1, titleLayout.height - 4, gold, hover[i]);
+      }
       label(ui, cls.desc.split(' · ').slice(1).join(' · '), x, y + 50, silver);
       const stats = [cls.maxHp / 130, cls.maxMana / 130, cls.speedMult / 1.14];
       stats.forEach((v, j) => {

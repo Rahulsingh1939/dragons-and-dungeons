@@ -10,10 +10,13 @@ export function normalizeInput(app) {
   for (const [action, codes] of Object.entries(bindings)) {
     for (const code of codes) (keys[code] ??= []).push(action);
   }
-  input.detach();
+  input.detach?.();
   input.pointer?.detach?.();
   const next = createInput({ actions: Object.keys(bindings), keys });
-  if (app.opts?.canvas) next.pointer.attach(app.opts.canvas, (x, y) => app.renderer.clientToView(x, y));
+  const canvas = app.opts?.canvas;
+  if (canvas?.addEventListener && app.renderer?.clientToView) {
+    next.pointer.attach(canvas, (x, y) => app.renderer.clientToView(x, y));
+  }
   // The engine loop retains the original input reference. Forward live fields
   // as well as methods so axis, recording, and scripted controls stay in sync.
   for (const key of Object.keys(next)) {
@@ -25,7 +28,7 @@ export function normalizeInput(app) {
   input.held = next.down;
 }
 
-// The scene's action map omits M. Latch it until the next fixed update.
+// Latch M for hosts without a bound mute action.
 export function browserControls(app) {
   let mute = false;
   const controls = {
@@ -36,13 +39,13 @@ export function browserControls(app) {
     },
     show(visible) {},
   };
-  if (typeof document === 'undefined' || typeof window === 'undefined') return controls;
+  if (!globalThis.document?.getElementById || !globalThis.window?.addEventListener) return controls;
   if (!app.input?.has?.('mute')) window.addEventListener('keydown', e => {
     if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute = true;
   });
   const root = document.getElementById('touch-controls');
-  if (!root?.replaceChildren || !(window.matchMedia?.('(pointer: coarse)').matches ||
-      window.location.search.includes('touch=1'))) return controls;
+  if (!root?.replaceChildren || !(window.matchMedia?.('(pointer: coarse)')?.matches ||
+      window.location?.search?.includes('touch=1'))) return controls;
 
   root.replaceChildren();
   const held = new Map();
