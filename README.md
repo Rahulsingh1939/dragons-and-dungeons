@@ -40,9 +40,9 @@
   - **Vanguard** — High HP, wide cleave arc, forgiving iron parry, 4 Crimson Flasks.
   - **Pyromancer** — High Mana, blazing Sunfire Wave spell, swift Ember Dash.
   - **Shadowblade** — Fast attack cadence, agile movement, critical strikes.
-- **Tight Action Combat:** 3-hit greatsword combo (Horizontal Slash → Rising Cleave → Fiery Ember Slam), aerial slashes, Ember Dash with i-frames & afterimages, Aegis Guard & timed **Projectile-Reflecting Parry**, Arcane Frostbolt / Sunfire Wave spells casting real moving dynamic lights, Crimson Flasks, Relic Altar upgrades, and responsive touch controls (`?touch=1`).
-- **Articulated Dark-Fantasy Bestiary & 3-Phase Dragon Boss:** Crypt Skeleton Knights, Goblin Torchbearers (carrying real dynamic lights), swooping Obsidian Gargoyles, shockwave-slamming Magma Sentinels, and **Ignis Rex** — a 3-phase articulated dragon boss with sweeping dragonfire breath leaving burning floor embers, talon swoops, cavern stalactite rain, tail shockwaves, and a dramatic multi-stage defeat climax.
-- **Reactive Procedural Dark-Fantasy Soundtrack:** Multi-biome Web Audio `createSequencer` themes (Crypts Gothic organ & bells → Foundry industrial forge pulse → high-tempo Ignis Rex battle anthem escalating in Phase 2/3) + custom SFX & `createFeel` hitstop/trauma/particles.
+- **Tight Action Combat & Platforming Physics:** Variable jump height with apex hang-time, double-jump, wall-slide & wall-jump, one-way ledge drop-through, 3-hit greatsword combo (Horizontal Slash → Rising Cleave → Fiery Ember Slam), aerial **Pogo Bounce**, down-air **Ember Plunge** shockwave, dash-jump momentum carry, Ember Dash with i-frames & afterimages, Aegis Guard & timed **Projectile-Reflecting Parry**, Arcane Frostbolt / Sunfire Wave spells casting real moving dynamic lights, Crimson Flasks, Relic Altar upgrades, rideable moving forge lifts, breakable crates & urns, Checkpoint Braziers, and responsive touch controls (`?touch=1`).
+- **Articulated Dark-Fantasy Bestiary & 3-Phase Dragon Boss:** Crypt Skeleton Knights (with shield guard & shatterable **Guard-Break** stuns), Goblin Torchbearers (carrying real dynamic lights), swooping Obsidian Gargoyles, shockwave-slamming Magma Sentinels (all with real gravity/juggle physics & bouncing magnetic Gold/Orb loot drops), and **Ignis Rex** — a 3-phase articulated dragon boss with poise **Stagger** windows, dramatic phase banners, sweeping dragonfire breath leaving burning floor embers, talon swoops, cavern stalactite rain, tail shockwaves, and a dramatic multi-stage defeat climax.
+- **Tactile Diegetic UI & Reactive Soundtrack:** Live 4-slot Ability Cooldown Action Dock (`[J][K][L][U]`), crimson damage/low-HP vignettes & golden parry flashes, clickable menus, multi-biome Web Audio `createSequencer` themes with pause low-pass filtering (Crypts Gothic organ & bells → Foundry industrial forge pulse → high-tempo Ignis Rex battle anthem escalating in Phase 2/3), and `createFeel` hitstop/trauma/particles.
 - **Blender 3D-to-2D Art Pipeline:** Reproducible procedural Blender script ([blender/render_emberkeep_assets.py](blender/render_emberkeep_assets.py)) generating our Cycles cover poster, orthographic 3D dragon normal-map reference (`art/blender/dragon_ortho.png`, `art/blender/dragon_normal.png`), and Gothic dungeon lighting diorama (`art/blender/dungeon_diorama.png`).
 
 ---
@@ -77,23 +77,23 @@ Requires **Node.js >= 22** (zero external npm dependencies!):
 # 1. Start the local dev server and open http://localhost:8123
 npm run serve
 
-# 2. Run all 15 headless simulation & combat tests
+# 2. Run all 22 headless simulation, physics & combat tests
 npm test
 
-# 3. Run strict Chromium WebGL2 visual QA & rigid parallax checks
+# 3. Run strict Chromium WebGL2 visual QA, rigid parallax & build checks
 npm run qa
 
 # 4. Bundle into a single self-contained playable HTML file (dist/dragons-and-dungeons.html)
 npm run build
 ```
 
-You can also download the standalone `dragons-and-dungeons.html` directly from the [v1.0.0 GitHub Release](https://github.com/Rahulsingh1939/dragons-and-dungeons/releases/tag/v1.0.0) and open it in any WebGL2 browser!
+You can also download the standalone `dragons-and-dungeons.html` directly from the [v1.1.0 GitHub Release](https://github.com/Rahulsingh1939/dragons-and-dungeons/releases/tag/v1.1.0) and open it in any WebGL2 browser!
 
 ---
 
 ## Multi-Agent Architecture & Iterative Build Loop
 
-Built autonomously across **5 parallel Instabox Codex agents** (`gpt-6.3-astra`) coordinated through a 2-round visual & gameplay self-improvement loop (10 merged PRs total):
+Built autonomously across **5 parallel Instabox Codex agents** (`gpt-6.3-astra`) coordinated through a **3-round visual, physics & gameplay self-improvement loop** (15 merged PRs total):
 
 | Module | Owner Agent | Scope |
 |---|---|---|
@@ -103,4 +103,4 @@ Built autonomously across **5 parallel Instabox Codex agents** (`gpt-6.3-astra`)
 | `src/ui/` | `codex-main` | Gothic title screen, class cards, diegetic HUD, boss bar, relic altar modal, rankings, touch UI |
 | `src/audio/`, `tests/`, `.github/` | `codex-rahulraja` | Reactive soundtrack sequencer, procedural SFX/feel, 15/15 sim tests, 7/7 browser QA, CI |
 
-See [MASTER_PROMPT.md](MASTER_PROMPT.md), [QA_ROUND_1.md](QA_ROUND_1.md), and [QA_ROUND_2.md](QA_ROUND_2.md) for the full design bible and iterative visual audit trail.
+See [MASTER_PROMPT.md](MASTER_PROMPT.md), [QA_ROUND_1.md](QA_ROUND_1.md), [QA_ROUND_2.md](QA_ROUND_2.md), and [QA_ROUND_3.md](QA_ROUND_3.md) for the full design bible and 3-round iterative audit trail.
