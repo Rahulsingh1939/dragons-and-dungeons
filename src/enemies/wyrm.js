@@ -9,13 +9,13 @@ import {
   LIGHT_DRAGON_FIRE,
   LIGHT_GOLD,
 } from '../palette.js';
-import { rig } from './art.js';
+import { rig, stunStars } from './art.js';
 import { BOSS_ARENA } from '../state.js';
 import { skull, slamWarning, slamX } from './dragon.js';
 
 function wing(p, b, near) {
   const { line, poly } = p;
-  const flying = b.active && b.y < 198;
+  const flying = b.active && b.state !== 'staggered' && b.y < 198;
   const glide = b.state === 'dive';
   const phase = b.wingPhase + (near ? 0 : 0.26);
   const lift = glide ? 0.32 : flying ? Math.sin(phase) : -0.25;
@@ -207,7 +207,8 @@ export function drawDragon(r, b) {
   wing(p, b, true);
   oval(-1, 0, 20, 12.5, ink);
   oval(-3, -2, 17, 10, D[3]);
-  neck(p, b, skull(b));
+  const h = skull(b);
+  neck(p, b, h);
   for (let i = 0; i < 4; i++) {
     const x = -17 + 5 * i;
     poly(i % 2 ? O[3] : D[2], [x, -6, x + 8, -10, x + 6, 1, x + 1, 4]);
@@ -230,6 +231,7 @@ export function drawDragon(r, b) {
   oval(6, 1, 3 + pulse, 5, F[4], heat);
   oval(6, 1, 2, 3, F[5], heat);
   light(6, 1, LIGHT_DRAGON_FIRE, 145, 0.55 + pulse * 0.22 + b.phase * 0.08);
-  head(r, b, skull(b));
+  head(r, b, h);
+  if (b.state === 'staggered') stunStars(p, h.u, h.v - 19, 14, b.timer);
   if (b.state === 'slam') slamMarker(r, b);
 }

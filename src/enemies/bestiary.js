@@ -11,7 +11,8 @@ import {
   LIGHT_TORCH,
   LIGHT_LAVA,
 } from '../palette.js';
-import { rig, overlay } from './art.js';
+import { rig, overlay, stunStars } from './art.js';
+import { bounce } from './physics.js';
 import { overlaps } from './projectiles.js';
 
 const stats = {
@@ -42,6 +43,7 @@ export function populate(enemies) {
       hitId: -1,
       flash: 0,
       vx: 0,
+      vy: 0,
     });
   }
   place('skel1', 'skeleton', 240, 224, 132, 274);
@@ -57,7 +59,7 @@ export function populate(enemies) {
 
 export const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
-export function act(e, dt, hero, h, fx) {
+export function act(e, dt, hero, h, fx, breakGuard) {
   // Displaced foes can walk back to their patrol without teleporting to its edge.
   const left = Math.max(e.w / 2, Math.min(e.left, e.x));
   const right = Math.min(WORLD_W - e.w / 2, Math.max(e.right, e.x));
@@ -76,7 +78,15 @@ export function act(e, dt, hero, h, fx) {
     e.x += speed * dt;
     e.step += Math.abs(speed) * dt * 0.36;
   };
-  if (e.state === 'windup') {
+  if (!fly) bounce(e, dt, 0.23);
+  if (e.state === 'stunned') {
+    if (e.timer >= 0.95) start('patrol');
+  } else if (!fly && e.y < e.homeY && !(gob && e.state === 'recover')) {
+    // A launch interrupts attacks until the enemy lands.
+    if (e.state !== 'patrol') start('patrol');
+  } else if (e.state === 'guard') {
+    if (e.timer >= 0.65) start('patrol');
+  } else if (e.state === 'windup') {
     if (e.timer >= e.windup) {
       if (fly) {
         const speed = 136 / (Math.hypot(dx, dy + 9) || 1);
@@ -98,6 +108,7 @@ export function act(e, dt, hero, h, fx) {
           13,
           310,
         );
+        e.vy = -118;
         start('recover');
       } else if (e.kind === 'sentinel') {
         fx.waves(e, e.x, e.y, 18);
@@ -111,7 +122,7 @@ export function act(e, dt, hero, h, fx) {
     walk(e.dir * 95);
     const blade = { x: e.x + (e.dir > 0 ? 0 : -27), y: e.y - 23, w: 27, h: 22 };
     if (!e.struck && overlaps(h, blade)) {
-      hero.takeDamage(15, e.x);
+      if (hero.takeDamage(15, e.x) === 'parry') breakGuard(e);
       e.struck = true;
     }
     if (e.timer >= 0.2) start('recover');
@@ -129,7 +140,9 @@ export function act(e, dt, hero, h, fx) {
   } else if (e.state === 'recover') {
     if (gob && e.timer < 0.44) {
       walk(-e.dir * 48);
-      e.y = e.homeY - 12 * Math.sin((Math.PI * e.timer) / 0.44);
+    } else if (e.kind === 'skeleton' && e.timer >= 0.4) {
+      e.dir = dx < 0 ? -1 : 1;
+      start('guard');
     } else if (e.timer > (gob ? 1.65 : 1.05)) start(fly ? 'hover' : 'patrol');
   } else {
     const alert = dist < 172 && Math.abs(dy) < 103;
@@ -145,7 +158,6 @@ export function act(e, dt, hero, h, fx) {
     }
   }
   if (fly && e.state !== 'dive') e.y += (e.homeY + 9 * Math.sin(e.age * 3) - e.y) * Math.min(1, dt * 7);
-  if (gob && e.state !== 'recover') e.y = e.homeY;
   const next = e.x + e.vx * dt;
   e.x = clamp(next, left, right);
   e.vx = e.x === next ? e.vx * Math.exp(-11 * dt) : 0;
@@ -190,6 +202,21 @@ function skeleton(p, e, raise, bob) {
   poly(S[3], [u - 3, v - 3, u + 4, v - 5, u + 2, v + 3, u - 2, v + 2]);
   line(u + 4, v - 5, u + 2, v + 3, 1, S[4]);
   if (raise) glint(u + 3, v - 3, 3 + raise * 3);
+  if (e.state === 'stunned') {
+    stunStars(p, 0, -43, 9, e.age);
+    return;
+  }
+  if (e.state === 'guard') {
+    poly(S[4], [3, -23, 15, -23, 14, -10, 9, -4, 4, -10]);
+    poly(S[1], [4, -22, 14, -22, 13, -11, 9, -6, 5, -11]);
+    poly(S[2], [9, -22, 14, -22, 13, -11, 9, -6]);
+    line(9, -21, 9, -9, 2, A[3]);
+    line(5, -17, 13, -17, 1, A[4]);
+    const shine = Math.sin(e.timer * Math.PI / 0.65);
+    line(11, -23, 15, -23, 1, S[4], 180 * shine);
+    if (shine > 0.7) glint(14, -22, 3 * shine);
+    return;
+  }
   oval(-4, -13, 5.5, 7, S[3]);
   oval(-4, -13, 4.5, 6, S[1]);
   line(-4, -17, -4, -9, 2, A[3]);
