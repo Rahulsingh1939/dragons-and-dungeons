@@ -34,6 +34,12 @@ function arc(c) {
 }
 
 export function swingBox(c, a) {
+  if (c.shockwave) {
+    return {
+      id: c.attackSwingId, x: c.impactX - 28, y: c.impactY - 18, w: 56, h: 20,
+      damage: c.damage, knockback: 190, facing: c.facing,
+    };
+  }
   if (!c.attackTimer) return null;
   const s = strikes[c.comboStep - 1];
   const diving = arc(c) === plunge;
@@ -46,6 +52,7 @@ export function swingBox(c, a) {
 }
 
 export function bladeAngle(c) {
+  if (c.plunging) return -Math.PI / 2;
   if (!c.attackTimer) return c.dashTimer ? 0.18 : 2.64;
   const { from, to } = arc(c);
   const t = 1 - c.attackTimer / c.attackDuration;

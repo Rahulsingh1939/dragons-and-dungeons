@@ -19,6 +19,7 @@ export function createEffects(seed) {
     reset() { motes.length = 0; rng = makeRng(seed); },
     heal(x,y) { burst(x,y,[gold[4],red[3],red[4]],32,true); },
     dash(x,y) { burst(x,y,[fire[3],red[3],fire[4]],3); },
+    sparks(x,y) { burst(x,y,[gold[4],fire[3],fire[5]],8); },
     dust(x,y) { burst(x,y,[0xa8b6ca,0x736f7e],10); },
     update(dt, shots) {
       for (let i = motes.length-1; i >= 0; i--) {
@@ -31,6 +32,15 @@ export function createEffects(seed) {
       for (const p of shots) burst(p.x,p.y,p.kind === 'fire' ? [fire[3],fire[4]] : [ice[2],ice[3]],1);
     },
     draw(r, c, a, blade) {
+      if (c.shockwave) {
+        const t = c.shockwave / 0.16, x = c.impactX, y = c.impactY;
+        r.fx.rect(x-28,y-4,56,5,fire[3],t);
+        r.fx.rect(x-28,y-2,56,2,fire[5],t);
+        for (const dir of [-1, 1]) {
+          r.fx.rect(x + dir*Math.round(28*(1-t*t))-2,y-9,4,8,gold[4],t);
+        }
+        r.addLight({ x, y, kind: 'point', color: LIGHT_TORCH, intensity: 2*t, radius: 85 });
+      }
       if (c.attackTimer || c.parryTimer || c.ring) {
         r.addLight({ ...blade, kind: 'point', color: LIGHT_FROST, intensity: 0.55, radius: 48 });
       }

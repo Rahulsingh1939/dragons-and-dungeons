@@ -58,7 +58,7 @@ export function createKnight(world) {
 // Drive the near arm through its IK target. Project the actual grip after posing.
 export function poseKnight(rig, c) {
   const p = rig.R.pose;
-  const swing = c.attackTimer > 0;
+  const swing = c.attackTimer > 0 || c.plunging;
   p.hands[0] = swing ? 8 : 5;
   p.hands[1] = swing ? 14 + 3 * Math.sin(c.bladeAngle) : 13;
   if (c.guarding) { p.hands[2] = 7; p.hands[3] = 14; }
@@ -105,7 +105,7 @@ export function drawKnight(r, rig, c, run) {
     b.rect(Math.round(hx + d * (u*cos - v*sin)), Math.round(hy - u*sin - v*cos), size, size, color);
   }
   const pyro = run.classId === 'pyromancer';
-  const hot = run.relics.includes('SUNFIRE SIGIL') || (c.comboStep === 3 && c.attackTimer);
+  const hot = c.plunging || run.relics.includes('SUNFIRE SIGIL') || (c.comboStep === 3 && c.attackTimer);
   b.style({ z: Z.HERO - 0.01, occ: 0, emis: 0 });
   for (let i = -4; i <= 4; i++) stroke(i, 0, 2, steel[1]);
   stroke(-4, 0, 2, gold[3]);
