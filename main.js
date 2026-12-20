@@ -17,7 +17,7 @@ setFrame(VIEW_W, VIEW_H);
 initPalette();
 
 const STORE = createStore('emberkeep.save', { bestTime: null, bestGold: 0, wins: 0 });
-const IDLE_INPUT = createVirtualInput(['left', 'right', 'up', 'down', 'jump', 'attack', 'dash', 'guard', 'spell', 'heal', 'interact', 'confirm', 'pause', 'restart']);
+const IDLE_INPUT = createVirtualInput(['left', 'right', 'up', 'down', 'jump', 'attack', 'dash', 'guard', 'spell', 'heal', 'interact', 'confirm', 'pause', 'restart', 'mute']);
 
 let lifeStats = () => null;
 let sceneLights = () => [];
@@ -75,12 +75,18 @@ function createGameScene(app, data = {}) {
       () => { isTitle = true; resetAll(); },
     );
     if (blocked || run.paused || run.altarMenuOpen || run.victory || run.defeat) {
+      audio.setPaused?.(run.paused || run.altarMenuOpen);
       world.update(dt, cam, null, 0, 0);
       return;
     }
+    audio.setPaused?.(false);
 
     run.elapsed += dt;
     run.biomeBannerTimer = Math.max(0, run.biomeBannerTimer - dt);
+    run.bossPhaseBannerTimer = Math.max(0, run.bossPhaseBannerTimer - dt);
+    run.hurtVignette = Math.max(0, run.hurtVignette - dt * 2.4);
+    run.parryFlash = Math.max(0, run.parryFlash - dt * 3.0);
+    run.staminaWarnTimer = Math.max(0, run.staminaWarnTimer - dt);
     for (let i = run.floatingTexts.length - 1; i >= 0; i--) {
       const ft = run.floatingTexts[i];
       ft.y += ft.vy * dt;
@@ -89,11 +95,20 @@ function createGameScene(app, data = {}) {
     }
 
     hero.update(dt, input, { demo });
+    world.stepRider?.(dt, hero.ctl.body, hero.ctl.anim);
+    const atkBox = hero.getAttackHitbox();
+    if (atkBox) world.hitBreakables?.(atkBox, run);
     enemies.update(dt, hero);
     run.promptText = world.getInteractPrompt(hero.ctl.anim.x, hero.ctl.anim.y);
     world.update(dt, cam, hero.ctl.body, hero.ctl.anim.vx, hero.ctl.anim.vy);
     audio.update(dt);
-    cam.update(dt, hero.ctl.body);
+    const lookX = hero.lookAheadX || 0;
+    cam.update(dt, {
+      x: Math.max(0, Math.min(world.grid.pxW - hero.ctl.body.w, hero.ctl.body.x + lookX)),
+      y: hero.ctl.body.y,
+      w: hero.ctl.body.w,
+      h: hero.ctl.body.h,
+    });
   }
 
   resetAll();
@@ -137,9 +152,12 @@ function createGameScene(app, data = {}) {
         maxHp: run.maxHp,
         gold: run.gold,
         slain: run.slain,
+        peakCombo: run.peakCombo,
+        checkpointsLit: run.checkpointsLit,
         biome: run.biomeName,
         gateOpen: run.gateOpen,
         bossActive: run.bossActive,
+        bossStaggered: run.bossStaggered,
         bossHp: run.bossHp,
         bossPhase: run.bossPhase,
         victory: run.victory,
@@ -179,6 +197,7 @@ const app = await createApp({
       confirm: ['Enter'],
       pause: ['Escape', 'KeyP'],
       restart: ['KeyR'],
+      mute: ['KeyM'],
     },
   },
   rendererOptions: { depth: WORLD_STACK.depth },
