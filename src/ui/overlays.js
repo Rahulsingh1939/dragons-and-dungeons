@@ -26,10 +26,11 @@ const controls = [
 
 function stats(ui, r, x, y) {
   const values = [['CLASS', r.className], ['TIME', clock(r.elapsed)], ['SLAIN', r.slain],
+    ['PEAK COMBO', r.peakCombo], ['CHECKPOINTS', r.checkpointsLit],
     ['PARRIES', r.parries], ['GOLD', r.gold], ['DAMAGE TAKEN', Math.ceil(r.damageTaken)]];
   values.forEach(([key, value], i) => {
-    label(ui, key, x, y + 14 * i, silver, body, 'left');
-    label(ui, String(value), x + 157, y + 14 * i, ivory, body, 'right');
+    label(ui, key, x, y + 12 * i, silver, body, 'left');
+    label(ui, String(value), x + 157, y + 12 * i, ivory, body, 'right');
   });
 }
 
@@ -37,7 +38,7 @@ function relics(ui, r, y) {
   label(ui, 'RELICS   ' + (r.relics.join('  ·  ') || 'NONE'), 240, y, gold, body);
 }
 
-export function pause(ui, r) {
+export function pause(ui, r, pointer) {
   shade(ui);
   frame(ui, 42, 30, 396, 210, true);
   label(ui, 'PAUSED', 240, 44, gold, large);
@@ -48,12 +49,35 @@ export function pause(ui, r) {
   });
   ui.rect(240, 79, 1, 97, 0x684229);
   stats(ui, r, 260, 81);
-  label(ui, r.biomeName, 338, 169, gold);
+  label(ui, r.biomeName, 338, 177, gold);
   relics(ui, r, 188);
   rule(ui, 240, 204, 175);
-  label(ui, '[ESC] RESUME', 118, 217, ivory, body);
-  label(ui, '[R] RESTART', 240, 217, ivory, body);
-  label(ui, r.muted ? '[M] UNMUTE' : '[M] MUTE', 362, 217, ivory, body);
+  buttons(ui, r, pointer);
+}
+
+const pauseButtons = [
+  ['resume', 118, 110, '[ESC] RESUME'], ['restart', 240, 110, '[R] RESTART'],
+  ['mute', 362, 110, '[M] MUTE'],
+];
+const resultButtons = [
+  ['restart', 171, 130, '[ENTER] RETRY'], ['title', 319, 130, '[ESC] TITLE'],
+];
+const menu = r => r.victory || r.defeat ? resultButtons : pauseButtons;
+
+export function buttonAt(r, p) {
+  if (!p || p.y < 210 || p.y >= 231) return;
+  return menu(r).find(([, x, w]) => p.x >= x - w / 2 && p.x < x + w / 2)?.[0];
+}
+
+function buttons(ui, r, pointer) {
+  const hovered = buttonAt(r, pointer);
+  for (const [action, x, w, text] of menu(r)) {
+    const hot = action === hovered;
+    const caption = action === 'mute' && r.muted ? '[M] UNMUTE'
+      : action === 'restart' && r.victory ? '[ENTER] NEW RUN' : text;
+    frame(ui, x - w / 2, 210, w, 21, hot);
+    label(ui, caption, x, 217, hot ? gold : ivory, bold);
+  }
 }
 
 function rank(r) {
@@ -64,13 +88,13 @@ function rank(r) {
   return points >= 5 ? 'S' : points >= 4 ? 'A' : points >= 2 ? 'B' : 'C';
 }
 
-export function results(ui, r, records) {
+export function results(ui, r, records, pointer) {
   const win = r.victory;
   shade(ui, !win);
   frame(ui, 65, 31, 350, 208, win);
   label(ui, win ? 'IGNIS REX VANQUISHED!' : 'FALLEN IN EMBERKEEP', 240, 48, win ? gold : 0xff6353, large);
   rule(ui, 240, 73, 145);
-  stats(ui, r, 98, 90);
+  stats(ui, r, 98, 83);
   frame(ui, 286, 87, 94, 83, win);
   if (win) {
     emblem(ui, altarIcons[2], 333, 107);
@@ -86,6 +110,5 @@ export function results(ui, r, records) {
   relics(ui, r, win ? 178 : 186);
   if (win) label(ui, `WINS ${records.wins}   ·   BEST TIME ${clock(records.bestTime)}   ·   BEST GOLD ${records.bestGold}`, 240, 191, silver);
   rule(ui, 240, 203, 145);
-  label(ui, win ? '[ENTER] NEW RUN' : '[ENTER] RETRY', 171, 216, ivory, bold);
-  label(ui, '[ESC] TITLE', 319, 216, ivory, bold);
+  buttons(ui, r, pointer);
 }
